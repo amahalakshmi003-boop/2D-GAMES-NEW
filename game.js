@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 11: Level 1 Guided Gameplay & Easy Star Alignment
-// Preserves Phases 1-10 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions).
+// Terrace-Sluice Astrolable - Phase 12: Level 2 Dual-Target Star Alignments
+// Preserves Phases 1-11 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Level 1).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -12,12 +12,42 @@ const ASTROLABE = {
   bearingTolerance: 0.3, // Level 1 easy star bearing lock (~17 degrees)
 };
 
-const LEVEL_1 = {
-  id: 1,
-  name: "Level 1 · Morning Sluice",
-  initialAltitudeAngle: -Math.PI / 2 + 0.45, // starts near the top notch for easy alignment
-  targetAngle: -Math.PI / 2,
-};
+const LEVELS = [
+  {
+    id: 1,
+    name: "Level 1 · Morning Sluice",
+    initialAltitudeAngle: -Math.PI / 2 + 0.45,
+    targets: [-Math.PI / 2],
+    alignTolerance: 0.22,
+    bearingTolerance: 0.3,
+    springInflowBase: 0.075,
+    springInflowLocked: 0.045,
+    initialGates: [true, true, false, false],
+    objectives: [
+      "Align altitude ring (← → or drag)",
+      "Lock star triangulation",
+      "Open sluice gate 3 (press 3)",
+    ],
+  },
+  {
+    id: 2,
+    name: "Level 2 · Twin Star Channels",
+    initialAltitudeAngle: 0.85,
+    targets: [-Math.PI / 2, Math.PI / 4], // dual-target alignment notches
+    alignTolerance: 0.12, // moderate difficulty (~7 degrees)
+    bearingTolerance: 0.2, // moderate star lock (~11.5 degrees)
+    springInflowBase: 0.088,
+    springInflowLocked: 0.052,
+    initialGates: [true, false, false, false],
+    objectives: [
+      "Lock Target A (-90°)",
+      "Lock Target B (45°)",
+      "Open sluice gates 3 & 4",
+    ],
+  },
+];
+
+const LEVEL_1 = LEVELS[0];
 
 const STARS = [
   { name: "Aldebaran", angle: 0.2, radius: 68, size: 7.5, channelIdx: 0 },
@@ -309,21 +339,25 @@ function drawAstrolabe(cx, cy, t) {
     ctx.stroke();
   }
 
-  // Target alignment notch on the outer bezel (visible in started screen)
+  // Target alignment notches on the outer bezel (supports dual-target levels)
   if (state.screen === "started") {
-    const tx = Math.cos(state.targetAngle) * (ASTROLABE.radius + 6);
-    const ty = Math.sin(state.targetAngle) * (ASTROLABE.radius + 6);
-    ctx.save();
-    ctx.translate(tx, ty);
-    ctx.rotate(state.targetAngle);
-    ctx.fillStyle = state.aligned ? "#96f0b2" : "#ffe29e";
-    ctx.beginPath();
-    ctx.moveTo(-10, 0);
-    ctx.lineTo(4, -6);
-    ctx.lineTo(4, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    const lvl = getCurrentLevel();
+    lvl.targets.forEach((target, idx) => {
+      const tx = Math.cos(target) * (ASTROLABE.radius + 6);
+      const ty = Math.sin(target) * (ASTROLABE.radius + 6);
+      const done = state.level === 2 ? state.objectivesDone[idx] : state.aligned;
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(target);
+      ctx.fillStyle = done ? "#96f0b2" : "#ffe29e";
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(4, -6);
+      ctx.lineTo(4, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
   }
 
   // Interactive concentric altitude rings (almucantar-inspired arcs)
@@ -616,8 +650,9 @@ function drawTerracePlatform(band, index) {
 function updateWaterFlow(dt) {
   if (state.screen !== "started") return;
 
-  // Constant spring inflow to top terrace (calmed when triangulation is locked)
-  const springInflow = state.triangulated ? 0.045 : 0.075;
+  // Constant spring inflow to top terrace (scaled by level and calmed when triangulated)
+  const lvl = getCurrentLevel();
+  const springInflow = state.triangulated ? lvl.springInflowLocked : lvl.springInflowBase;
   state.terraceLevels[0] += springInflow * dt;
 
   // Transfer water through open sluice gates
@@ -1116,19 +1151,61 @@ function drawStartedBanner() {
   ctx.restore();
 }
 
+function getCurrentLevel() {
+  return LEVELS[state.level - 1] || LEVELS[0];
+}
+
+function loadLevel(levelId) {
+  const lvl = LEVELS.find((l) => l.id === levelId) || LEVELS[0];
+  state.level = lvl.id;
+  state.levelComplete = false;
+  state.objectivesDone = [false, false, false];
+  state.altitudeAngle = lvl.initialAltitudeAngle;
+  state.targetAngle = lvl.targets[0];
+  state.aligned = false;
+  state.triangulated = false;
+  state.terraceLevels = [0.58, 0.52, 0.46, 0.4, 0.34];
+  state.gateOpen = lvl.initialGates.slice();
+  state.overflowTerraces = [];
+  state.actionCount = 0;
+  state.gravitySteps = 0;
+  state.gravityAngle = 0;
+  state.gravityFlash = 0;
+  state.waterParticles = [];
+  state.splashRings = [];
+  state.paused = false;
+  ASTROLABE.alignTolerance = lvl.alignTolerance;
+  ASTROLABE.bearingTolerance = lvl.bearingTolerance;
+  checkAlignment();
+}
+
 function updateLevelProgress() {
   if (state.screen !== "started") return;
-  if (state.aligned) state.objectivesDone[0] = true;
-  if (state.triangulated) state.objectivesDone[1] = true;
-  if (state.gateOpen[2]) state.objectivesDone[2] = true;
+  if (state.level === 1) {
+    if (state.aligned) state.objectivesDone[0] = true;
+    if (state.triangulated) state.objectivesDone[1] = true;
+    if (state.gateOpen[2]) state.objectivesDone[2] = true;
+  } else {
+    const lvl = getCurrentLevel();
+    if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[0]) <= lvl.alignTolerance) {
+      state.objectivesDone[0] = true;
+    }
+    if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[1]) <= lvl.alignTolerance) {
+      state.objectivesDone[1] = true;
+    }
+    if (state.gateOpen[2] && state.gateOpen[3]) {
+      state.objectivesDone[2] = true;
+    }
+  }
   state.levelComplete = state.objectivesDone.every(Boolean);
 }
 
 function drawLevelGuide() {
   if (state.screen !== "started") return;
 
-  const boxW = 290;
-  const boxH = state.levelComplete ? 126 : 108;
+  const lvl = getCurrentLevel();
+  const boxW = 304;
+  const boxH = state.levelComplete ? 132 : 108;
   const x = GAME_WIDTH - boxW - 24;
   const y = 60;
 
@@ -1147,16 +1224,10 @@ function drawLevelGuide() {
   ctx.fillStyle = state.levelComplete ? "#96f0b2" : "#ffe29e";
   ctx.font = "bold 14px Georgia, serif";
   ctx.textAlign = "left";
-  ctx.fillText(LEVEL_1.name, x + 14, y + 24);
-
-  const items = [
-    "Align altitude ring (← → or drag)",
-    "Lock star triangulation",
-    "Open sluice gate 3 (press 3)",
-  ];
+  ctx.fillText(lvl.name, x + 14, y + 24);
 
   ctx.font = "12px system-ui, sans-serif";
-  items.forEach((label, idx) => {
+  lvl.objectives.forEach((label, idx) => {
     const done = state.objectivesDone[idx];
     ctx.fillStyle = done ? "#96f0b2" : "rgba(248, 241, 223, 0.85)";
     ctx.fillText(`${done ? "☑" : "☐"}  ${label}`, x + 14, y + 48 + idx * 21);
@@ -1165,7 +1236,11 @@ function drawLevelGuide() {
   if (state.levelComplete) {
     ctx.fillStyle = "#96f0b2";
     ctx.font = "bold 12px system-ui, sans-serif";
-    ctx.fillText("Level 1 Complete!", x + 14, y + 114);
+    const footer =
+      state.level < LEVELS.length
+        ? "Level Complete! Press N for Level 2"
+        : "Level 2 Complete! Press N for Level 1";
+    ctx.fillText(footer, x + 14, y + 116);
   }
   ctx.restore();
 }
@@ -1282,6 +1357,8 @@ function bindControls() {
       state.paused = !state.paused;
     } else if (e.code === "KeyR") {
       cycleTargetAngle();
+    } else if (e.code === "KeyN") {
+      loadLevel(state.level < LEVELS.length ? state.level + 1 : 1);
     } else if (e.code === "KeyO") {
       state.gateOpen = state.gateOpen.map(() => true);
       recordAction();
