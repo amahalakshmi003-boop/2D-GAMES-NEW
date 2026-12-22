@@ -13,15 +13,37 @@
 
       <div id="titleOverlay" class="overlay">
         <div class="title-card">
-          <p class="eyebrow">Phase 1 · Hillside Paddy Terrace</p>
+          <p class="eyebrow">Hillside Paddy Terrace</p>
           <h1 class="game-title">Terrace-Sluice Astrolable</h1>
+          <div class="level-select" aria-label="Select level">
+            <button class="level-btn" type="button" data-level="1">L1</button>
+            <button class="level-btn" type="button" data-level="2">L2</button>
+            <button class="level-btn" type="button" data-level="3">L3</button>
+            <button class="level-btn" type="button" data-level="4">L4</button>
+            <button class="level-btn" type="button" data-level="5">L5</button>
+          </div>
           <button id="startButton" class="start-button" type="button">Start</button>
+        </div>
+      </div>
+
+      <div id="resultOverlay" class="overlay hidden">
+        <div class="title-card result-card">
+          <p id="resultEyebrow" class="eyebrow">Level Complete</p>
+          <h2 id="resultTitle" class="game-title result-title">Victory!</h2>
+          <p id="resultStats" class="result-stats">Score: 0 · Time Left: 0s</p>
+          <div class="result-actions">
+            <button id="resultRestartBtn" class="back-button result-btn" type="button">Restart</button>
+            <button id="resultNextBtn" class="start-button result-btn" type="button">Next Level</button>
+          </div>
         </div>
       </div>
 
       <div id="hudOverlay" class="hud hidden">
         <span class="hud-label">Terrace-Sluice Astrolable</span>
-        <button id="backButton" class="back-button" type="button">Title</button>
+        <div class="hud-actions">
+          <button id="restartButton" class="back-button" type="button">Restart</button>
+          <button id="backButton" class="back-button" type="button">Title</button>
+        </div>
       </div>
     </div>
   </main>

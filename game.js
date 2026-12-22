@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 17: Sound Effects, Background Music & Smooth Animations
-// Preserves Phases 1-16 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-5, timer, score, progress).
+// Terrace-Sluice Astrolable - Phase 18: Level Selection, Win/Lose Screens & Instant Restart
+// Preserves Phases 1-17 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-5, timer, score, progress, audio).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -167,6 +167,14 @@ const titleOverlay = document.getElementById("titleOverlay");
 const hudOverlay = document.getElementById("hudOverlay");
 const startButton = document.getElementById("startButton");
 const backButton = document.getElementById("backButton");
+const restartButton = document.getElementById("restartButton");
+const resultOverlay = document.getElementById("resultOverlay");
+const resultEyebrow = document.getElementById("resultEyebrow");
+const resultTitle = document.getElementById("resultTitle");
+const resultStats = document.getElementById("resultStats");
+const resultRestartBtn = document.getElementById("resultRestartBtn");
+const resultNextBtn = document.getElementById("resultNextBtn");
+const levelButtons = document.querySelectorAll(".level-btn");
 
 const TERRACES = [
   { y: 268, h: 46, wall: "#3c5f3d", water: "#5c927d", curve: 10 },
@@ -197,6 +205,30 @@ function setScreen(nextScreen) {
 
   titleOverlay.classList.toggle("hidden", !isTitle);
   hudOverlay.classList.toggle("hidden", isTitle);
+  if (isTitle) {
+    resultOverlay.classList.add("hidden");
+  }
+}
+
+function updateResultOverlay() {
+  if (state.screen !== "started" || (!state.levelComplete && !state.timeUp)) {
+    resultOverlay.classList.add("hidden");
+    return;
+  }
+
+  resultOverlay.classList.remove("hidden");
+  if (state.levelComplete) {
+    resultEyebrow.textContent = getCurrentLevel().name;
+    resultTitle.textContent = state.level === LEVELS.length ? "All Levels Cleared!" : "Victory!";
+    resultStats.textContent = `Score: ${Math.floor(state.score)}  ·  Time Left: ${Math.ceil(state.timeLeft)}s`;
+    resultNextBtn.textContent = state.level < LEVELS.length ? "Next Level" : "Play Again";
+    resultNextBtn.style.display = "inline-block";
+  } else {
+    resultEyebrow.textContent = getCurrentLevel().name;
+    resultTitle.textContent = "Time's Up!";
+    resultStats.textContent = `Score: ${Math.floor(state.score)}  ·  Try balancing the sluices faster.`;
+    resultNextBtn.style.display = "none";
+  }
 }
 
 function drawStarIndicator(x, y, size, glowAlpha) {
@@ -1489,6 +1521,7 @@ function render(timestamp) {
   if (state.levelComplete && !wasComplete) {
     audio.playLevelComplete();
   }
+  updateResultOverlay();
 
   ctx.fillStyle = "#182b21";
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
@@ -1625,6 +1658,27 @@ function init() {
   startButton.addEventListener("click", () => {
     setScreen("started");
     audio.startMusic();
+  });
+
+  levelButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const levelId = Number(btn.dataset.level) || 1;
+      loadLevel(levelId);
+      setScreen("started");
+      audio.startMusic();
+    });
+  });
+
+  const restartCurrent = () => {
+    loadLevel(state.level);
+    resultOverlay.classList.add("hidden");
+  };
+
+  restartButton.addEventListener("click", restartCurrent);
+  resultRestartBtn.addEventListener("click", restartCurrent);
+  resultNextBtn.addEventListener("click", () => {
+    loadLevel(state.level < LEVELS.length ? state.level + 1 : 1);
+    resultOverlay.classList.add("hidden");
   });
 
   backButton.addEventListener("click", () => {
