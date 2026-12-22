@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 5: Interactive Altitude Ring Rotation & Alignment
-// Preserves Phases 1-4 (title screen, HUD, 16:9 canvas, terraces, platforms, sluice gates, astrolabe).
+// Terrace-Sluice Astrolable - Phase 6: Star Bearing Detection & Triangulation Logic
+// Preserves Phases 1-5 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, controls).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -9,7 +9,17 @@ const ASTROLABE = {
   cy: GAME_HEIGHT * 0.25,
   radius: 92,
   alignTolerance: 0.09, // ~5 degrees
+  bearingTolerance: 0.18, // ~10 degrees for star bearing detection
 };
+
+const STARS = [
+  { name: "Aldebaran", angle: 0.2, radius: 68, size: 7.5, channelIdx: 0 },
+  { name: "Polaris", angle: 1.45, radius: 54, size: 6.5, channelIdx: 1 },
+  { name: "Vega", angle: 2.55, radius: 68, size: 7, channelIdx: 2 },
+  { name: "Altair", angle: 3.7, radius: 46, size: 6, channelIdx: 3 },
+  { name: "Rigel", angle: 4.85, radius: 68, size: 8, channelIdx: 1 },
+  { name: "Capella", angle: 5.75, radius: 52, size: 6.5, channelIdx: 2 },
+];
 
 const state = {
   screen: "title", // "title" | "started"
@@ -18,6 +28,11 @@ const state = {
   altitudeAngle: 0.85,
   targetAngle: -Math.PI / 2, // top cardinal notch
   aligned: false,
+  detectedStar: null,
+  detectedStarPos: null,
+  detectedBearingDeg: 0,
+  bearingDeltaDeg: 180,
+  triangulated: false,
   dragging: false,
   dragStartPointerAngle: 0,
   dragBaseAngle: 0,
@@ -134,6 +149,80 @@ function updateControls(dt) {
   checkAlignment();
 }
 
+function updateStarTriangulation(t) {
+  const reteRotation = -t * 0.14;
+  let closestStar = null;
+  let closestDelta = Infinity;
+  let closestPos = null;
+  let closestAngle = 0;
+
+  for (const star of STARS) {
+    const worldAngle = normalizeAngle(star.angle + reteRotation);
+    const delta = angleDistance(worldAngle, state.altitudeAngle);
+    if (delta < closestDelta) {
+      closestDelta = delta;
+      closestStar = star;
+      closestAngle = worldAngle;
+      closestPos = {
+        x: ASTROLABE.cx + Math.cos(worldAngle) * star.radius,
+        y: ASTROLABE.cy + Math.sin(worldAngle) * star.radius,
+      };
+    }
+  }
+
+  state.detectedStar = closestStar;
+  state.detectedStarPos = closestPos;
+  state.detectedBearingDeg = Math.round(closestAngle * (180 / Math.PI));
+  state.bearingDeltaDeg = Math.round(closestDelta * (180 / Math.PI));
+
+  // Triangulate when both the altitude ring is aligned to target AND a star bearing is acquired
+  const starInLock = closestDelta <= ASTROLABE.bearingTolerance;
+  state.triangulated = state.screen === "started" && state.aligned && starInLock;
+}
+
+function drawTriangulationOverlay(t) {
+  if (state.screen !== "started" || !state.detectedStar || !state.detectedStarPos) return;
+
+  const ch = CHANNELS[state.detectedStar.channelIdx];
+  const fromBand = TERRACES[ch.fromIdx];
+  const gateX = ch.xTop;
+  const gateY = fromBand.y + fromBand.h - 24;
+  const starPos = state.detectedStarPos;
+
+  const isLocked = state.triangulated;
+  const strokeColor = isLocked
+    ? `rgba(150, 240, 178, ${0.65 + Math.sin(t * 5) * 0.2})`
+    : "rgba(255, 226, 158, 0.34)";
+
+  ctx.save();
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = isLocked ? 2 : 1.25;
+  ctx.setLineDash(isLocked ? [] : [6, 6]);
+
+  // Sighting triangle: Astrolabe Center -> Star -> Target Sluice Gate -> Center
+  ctx.beginPath();
+  ctx.moveTo(ASTROLABE.cx, ASTROLABE.cy);
+  ctx.lineTo(starPos.x, starPos.y);
+  ctx.lineTo(gateX, gateY);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Pulsing reticle around the detected star
+  const reticleR = isLocked ? 14 + Math.sin(t * 6) * 2.5 : 11;
+  ctx.strokeStyle = isLocked ? "#96f0b2" : "#ffe29e";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(starPos.x, starPos.y, reticleR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Subtle marker ring on the linked sluice gate
+  ctx.beginPath();
+  ctx.arc(gateX, gateY, isLocked ? 10 : 7, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawAstrolabe(cx, cy, t) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -222,29 +311,23 @@ function drawAstrolabe(cx, cy, t) {
   ctx.arc(0, 0, 68, 0, Math.PI * 2);
   ctx.stroke();
 
-  const stars = [
-    { angle: 0.2, radius: 68, size: 7.5 },
-    { angle: 1.45, radius: 54, size: 6.5 },
-    { angle: 2.55, radius: 68, size: 7 },
-    { angle: 3.7, radius: 46, size: 6 },
-    { angle: 4.85, radius: 68, size: 8 },
-    { angle: 5.75, radius: 52, size: 6.5 },
-  ];
-
-  stars.forEach((star, idx) => {
+  STARS.forEach((star, idx) => {
     const sx = Math.cos(star.angle) * star.radius;
     const sy = Math.sin(star.angle) * star.radius;
-    const twinkle = 0.72 + Math.sin(t * 2.4 + idx * 1.4) * 0.28;
+    const isDetected = state.screen === "started" && state.detectedStar === star;
+    const twinkle = isDetected ? 1 : 0.72 + Math.sin(t * 2.4 + idx * 1.4) * 0.28;
 
     // Brass pointer arm from inner ring to star
-    ctx.strokeStyle = "rgba(240, 201, 117, 0.42)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isDetected && state.triangulated
+      ? "rgba(150, 240, 178, 0.85)"
+      : "rgba(240, 201, 117, 0.42)";
+    ctx.lineWidth = isDetected ? 1.6 : 1;
     ctx.beginPath();
     ctx.moveTo(Math.cos(star.angle) * 20, Math.sin(star.angle) * 20);
     ctx.lineTo(sx, sy);
     ctx.stroke();
 
-    drawStarIndicator(sx, sy, star.size, twinkle);
+    drawStarIndicator(sx, sy, isDetected ? star.size + 1.5 : star.size, twinkle);
   });
   ctx.restore();
 
@@ -620,16 +703,18 @@ function drawPaddyTerraces(t) {
 
 function drawStartedBanner() {
   ctx.save();
-  ctx.fillStyle = "rgba(18, 34, 25, 0.68)";
-  ctx.strokeStyle = state.aligned
-    ? "rgba(150, 240, 178, 0.75)"
-    : "rgba(240, 201, 117, 0.5)";
+  ctx.fillStyle = "rgba(18, 34, 25, 0.72)";
+  ctx.strokeStyle = state.triangulated
+    ? "rgba(150, 240, 178, 0.85)"
+    : state.aligned
+      ? "rgba(240, 201, 117, 0.75)"
+      : "rgba(240, 201, 117, 0.45)";
   ctx.lineWidth = 1.5;
 
-  const boxWidth = 390;
-  const boxHeight = 92;
+  const boxWidth = 408;
+  const boxHeight = 114;
   const x = 24;
-  const y = 66;
+  const y = 62;
 
   ctx.beginPath();
   ctx.roundRect(x, y, boxWidth, boxHeight, 12);
@@ -638,20 +723,28 @@ function drawStartedBanner() {
 
   const deg = Math.round(normalizeAngle(state.altitudeAngle) * (180 / Math.PI));
   const targetDeg = Math.round(normalizeAngle(state.targetAngle) * (180 / Math.PI));
+  const starName = state.detectedStar ? state.detectedStar.name : "—";
+  const statusText = state.triangulated
+    ? "Triangulation Locked"
+    : state.aligned
+      ? "Aligned · Scanning Star Bearing"
+      : "Align Altitude Ring";
 
-  ctx.fillStyle = state.aligned ? "#96f0b2" : "#f8f1df";
+  ctx.fillStyle = state.triangulated ? "#96f0b2" : "#f8f1df";
   ctx.font = "bold 18px Georgia, serif";
   ctx.textAlign = "left";
-  ctx.fillText(
-    state.aligned ? "Altitude Ring Aligned" : "Align Altitude Ring",
-    x + 18,
-    y + 30
-  );
+  ctx.fillText(statusText, x + 18, y + 30);
 
   ctx.fillStyle = "#e8d29c";
   ctx.font = "13px system-ui, sans-serif";
   ctx.fillText(`Angle: ${deg}°  ·  Target: ${targetDeg}°`, x + 18, y + 54);
-  ctx.fillText("Drag ring / Wheel  or  ← → / A D  (Shift: fine, R: next)", x + 18, y + 74);
+  ctx.fillText(
+    `Star: ${starName}  ·  Bearing: ${state.detectedBearingDeg}°  (Δ ${state.bearingDeltaDeg}°)`,
+    x + 18,
+    y + 76
+  );
+  ctx.fillStyle = "rgba(248, 241, 223, 0.76)";
+  ctx.fillText("Drag ring / Wheel  or  ← → / A D  (Shift: fine, R: next)", x + 18, y + 98);
   ctx.restore();
 }
 
@@ -661,11 +754,13 @@ function render(timestamp) {
   state.time = timestamp * 0.001;
 
   updateControls(dt);
+  updateStarTriangulation(state.time);
 
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
   drawSkyAndAstrolabe(state.time);
   drawDistantHills(state.time);
   drawPaddyTerraces(state.time);
+  drawTriangulationOverlay(state.time);
 
   if (state.screen === "started") {
     drawStartedBanner();
