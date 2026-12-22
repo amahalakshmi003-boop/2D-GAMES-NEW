@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 9: Enhanced Keyboard & Mouse Controls
-// Preserves Phases 1-8 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation).
+// Terrace-Sluice Astrolable - Phase 10: Water, Sluice Gate & Terrace Object Collision Detection
+// Preserves Phases 1-9 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -19,6 +19,14 @@ const STARS = [
   { name: "Altair", angle: 3.7, radius: 46, size: 6, channelIdx: 3 },
   { name: "Rigel", angle: 4.85, radius: 68, size: 8, channelIdx: 1 },
   { name: "Capella", angle: 5.75, radius: 52, size: 6.5, channelIdx: 2 },
+];
+
+// Decorative stone markers placed on terrace ledges for water collision detection
+const TERRACE_OBJECTS = [
+  { x: 160, terraceIdx: 0, w: 28, h: 16 },
+  { x: 430, terraceIdx: 1, w: 32, h: 18 },
+  { x: 615, terraceIdx: 2, w: 30, h: 16 },
+  { x: 245, terraceIdx: 3, w: 34, h: 18 },
 ];
 
 const state = {
@@ -41,6 +49,10 @@ const state = {
   gravityAngle: 0,
   gravityFlash: 0,
   paused: false,
+  waterParticles: [],
+  splashRings: [],
+  spawnTimer: 0,
+  collisions: { gate: 0, terrace: 0, object: 0 },
   dragging: false,
   dragStartPointerAngle: 0,
   dragBaseAngle: 0,
@@ -831,6 +843,178 @@ function drawWaterChannel(ch, chIdx, t) {
   drawSluiceGate(ch, chIdx, t);
 }
 
+function getGateBounds(chIdx) {
+  const ch = CHANNELS[chIdx];
+  const fromBand = TERRACES[ch.fromIdx];
+  const gateY = fromBand.y + fromBand.h - 14;
+  const halfW = ch.width / 2;
+  return {
+    x: ch.xTop - halfW,
+    y: gateY - 18,
+    w: ch.width,
+    h: 22,
+  };
+}
+
+function getTerraceObjectBounds(obj) {
+  const band = TERRACES[obj.terraceIdx];
+  const platY = band.y + band.h - 10;
+  return {
+    x: obj.x - obj.w / 2,
+    y: platY - obj.h,
+    w: obj.w,
+    h: obj.h,
+  };
+}
+
+function spawnSplash(x, y, color) {
+  state.splashRings.push({ x, y, r: 2, maxR: 16, life: 0.45, maxLife: 0.45, color });
+}
+
+function updateWaterCollisions(dt) {
+  if (state.screen !== "started") return;
+
+  // Spawn water droplets above channels and terrace objects
+  state.spawnTimer += dt;
+  if (state.spawnTimer >= 0.22 && state.waterParticles.length < 48) {
+    state.spawnTimer = 0;
+    const chIdx = Math.floor(Math.random() * CHANNELS.length);
+    const ch = CHANNELS[chIdx];
+    const fromBand = TERRACES[ch.fromIdx];
+    const startY = fromBand.y + 8;
+
+    state.waterParticles.push({
+      x: ch.xTop + (Math.random() - 0.5) * (ch.width * 0.7),
+      y: startY,
+      vx: (Math.random() - 0.5) * 14,
+      vy: 42 + Math.random() * 20,
+      r: 3,
+      chIdx,
+      life: 3.4,
+      hitTerrace: false,
+      hitObj: false,
+    });
+  }
+
+  for (let i = state.waterParticles.length - 1; i >= 0; i--) {
+    const p = state.waterParticles[i];
+    p.life -= dt;
+    p.vy += 120 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // 1. Water <-> Closed Sluice Gate collision
+    if (!state.gateOpen[p.chIdx]) {
+      const g = getGateBounds(p.chIdx);
+      if (
+        p.x + p.r > g.x &&
+        p.x - p.r < g.x + g.w &&
+        p.y + p.r > g.y &&
+        p.y - p.r < g.y + g.h &&
+        p.vy > 0
+      ) {
+        p.y = g.y - p.r;
+        p.vy = -Math.abs(p.vy) * 0.35;
+        p.vx = (Math.random() - 0.5) * 55;
+        state.collisions.gate += 1;
+        spawnSplash(p.x, g.y, "#f0c975");
+      }
+    }
+
+    // 2. Water <-> Terrace Object (stone marker) collision
+    if (!p.hitObj) {
+      for (const obj of TERRACE_OBJECTS) {
+        const b = getTerraceObjectBounds(obj);
+        if (
+          p.x + p.r > b.x &&
+          p.x - p.r < b.x + b.w &&
+          p.y + p.r > b.y &&
+          p.y - p.r < b.y + b.h
+        ) {
+          p.y = b.y - p.r;
+          p.vy = -Math.abs(p.vy) * 0.3;
+          p.vx = p.x < obj.x ? -35 : 35;
+          p.hitObj = true;
+          state.collisions.object += 1;
+          spawnSplash(p.x, b.y, "#9fd8d2");
+          break;
+        }
+      }
+    }
+
+    // 3. Water <-> Terrace Platform collision
+    const ch = CHANNELS[p.chIdx];
+    const toBand = TERRACES[ch.toIdx];
+    const platY = toBand.y + toBand.h - 10;
+    if (!p.hitTerrace && p.y + p.r >= platY && p.vy > 0) {
+      p.y = platY - p.r;
+      p.vy = -Math.abs(p.vy) * 0.25;
+      p.vx *= 0.6;
+      p.hitTerrace = true;
+      state.collisions.terrace += 1;
+      spawnSplash(p.x, platY, "#96f0b2");
+    }
+
+    if (p.life <= 0 || p.y > GAME_HEIGHT + 20) {
+      state.waterParticles.splice(i, 1);
+    }
+  }
+
+  // Update splash rings
+  for (let i = state.splashRings.length - 1; i >= 0; i--) {
+    const s = state.splashRings[i];
+    s.life -= dt;
+    const progress = 1 - s.life / s.maxLife;
+    s.r = 2 + progress * s.maxR;
+    if (s.life <= 0) state.splashRings.splice(i, 1);
+  }
+}
+
+function drawTerraceObjects() {
+  for (const obj of TERRACE_OBJECTS) {
+    const b = getTerraceObjectBounds(obj);
+    ctx.save();
+    ctx.fillStyle = "#5f6e62";
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = "#8aa38f";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Subtle moss cap
+    ctx.fillStyle = "#7db55c";
+    ctx.fillRect(b.x + 3, b.y + 1, b.w - 6, 3);
+    ctx.restore();
+  }
+}
+
+function drawWaterCollisions() {
+  if (state.screen !== "started") return;
+
+  // Draw active water droplets
+  ctx.fillStyle = "rgba(182, 240, 236, 0.92)";
+  for (const p of state.waterParticles) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Draw collision splash rings
+  for (const s of state.splashRings) {
+    const alpha = Math.max(0, s.life / s.maxLife);
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y, s.r, s.r * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawPaddyTerraces(t) {
   for (let i = 0; i < TERRACES.length; i++) {
     drawTerraceBand(TERRACES[i], i, t);
@@ -838,9 +1022,13 @@ function drawPaddyTerraces(t) {
     drawTerraceGauge(TERRACES[i], i, t);
   }
 
+  drawTerraceObjects();
+
   for (let i = 0; i < CHANNELS.length; i++) {
     drawWaterChannel(CHANNELS[i], i, t);
   }
+
+  drawWaterCollisions();
 }
 
 function drawStartedBanner() {
@@ -855,7 +1043,7 @@ function drawStartedBanner() {
   ctx.lineWidth = 1.5;
 
   const boxWidth = 424;
-  const boxHeight = 154;
+  const boxHeight = 174;
   const x = 24;
   const y = 60;
 
@@ -909,6 +1097,12 @@ function drawStartedBanner() {
   ctx.fillStyle = "rgba(248, 241, 223, 0.82)";
   ctx.fillText("Ring: Drag / Wheel / ← → (Shift: fine, R: next)", x + 18, y + 118);
   ctx.fillText("Sluices: Click gate / 1–4  ·  O: Open all  ·  C: Close all  ·  Space: Pause", x + 18, y + 138);
+  ctx.fillStyle = "#b6f0ec";
+  ctx.fillText(
+    `Collisions · Gate: ${state.collisions.gate}  Terrace: ${state.collisions.terrace}  Stone: ${state.collisions.object}`,
+    x + 18,
+    y + 158
+  );
   ctx.restore();
 }
 
@@ -921,6 +1115,7 @@ function render(timestamp) {
   updateControls(simDt);
   updateStarTriangulation(state.time);
   updateWaterFlow(simDt);
+  updateWaterCollisions(simDt);
   updateGravityRotation(dt);
 
   ctx.fillStyle = "#182b21";
