@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 16: Countdown Timer, Scoring System & Progress Tracking
-// Preserves Phases 1-15 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-5).
+// Terrace-Sluice Astrolable - Phase 17: Sound Effects, Background Music & Smooth Animations
+// Preserves Phases 1-16 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-5, timer, score, progress).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -138,7 +138,10 @@ const state = {
   triangulated: false,
   terraceLevels: [0.58, 0.52, 0.46, 0.4, 0.34],
   gateOpen: [true, true, false, false],
+  gateLift: [1, 1, 0, 0], // smoothly interpolated 0 (closed) -> 1 (open)
   overflowTerraces: [],
+  muted: false,
+  wasTriangulated: false,
   actionCount: 0,
   gravitySteps: 0,
   gravityAngle: 0,
@@ -229,6 +232,72 @@ function checkAlignment() {
   state.aligned = angleDistance(state.altitudeAngle, state.targetAngle) <= ASTROLABE.alignTolerance;
 }
 
+const audio = {
+  ctx: null,
+  bgmTimer: null,
+  step: 0,
+  notes: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25], // C major pentatonic
+  ensure() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+  },
+  tone(freq, duration, type = "sine", volume = 0.06, delay = 0) {
+    if (state.muted || !this.ctx) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  },
+  playGate(isOpen) {
+    this.ensure();
+    this.tone(isOpen ? 392 : 246.94, 0.14, "triangle", 0.07);
+    this.tone(isOpen ? 523.25 : 196, 0.18, "sine", 0.04, 0.04);
+  },
+  playLock() {
+    this.ensure();
+    this.tone(523.25, 0.35, "sine", 0.06);
+    this.tone(659.25, 0.4, "sine", 0.05, 0.06);
+  },
+  playGravity() {
+    this.ensure();
+    this.tone(146.83, 0.45, "triangle", 0.08);
+    this.tone(220, 0.5, "sine", 0.05, 0.08);
+  },
+  playLevelComplete() {
+    this.ensure();
+    this.tone(523.25, 0.3, "sine", 0.07, 0);
+    this.tone(659.25, 0.3, "sine", 0.07, 0.12);
+    this.tone(783.99, 0.5, "sine", 0.08, 0.24);
+  },
+  startMusic() {
+    this.ensure();
+    if (this.bgmTimer) return;
+    this.bgmTimer = setInterval(() => {
+      if (state.muted || state.screen !== "started" || state.paused) return;
+      const pattern = [0, 2, 3, 4, 3, 1, 2, 5];
+      const freq = this.notes[pattern[this.step % pattern.length]];
+      this.tone(freq * 0.5, 1.1, "sine", 0.025);
+      if (this.step % 2 === 0) {
+        this.tone(freq, 0.65, "triangle", 0.018, 0.18);
+      }
+      this.step += 1;
+    }, 680);
+  },
+};
+
 function recordAction() {
   if (state.screen !== "started") return;
   const lvl = getCurrentLevel();
@@ -237,6 +306,7 @@ function recordAction() {
   if (state.actionCount % gravityEvery === 0) {
     state.gravitySteps += 1;
     state.gravityFlash = 1.0;
+    audio.playGravity();
   }
 }
 
@@ -759,6 +829,7 @@ function getClickedChannelIndex(x, y) {
 function toggleGate(index) {
   if (index < 0 || index >= CHANNELS.length) return;
   state.gateOpen[index] = !state.gateOpen[index];
+  audio.playGate(state.gateOpen[index]);
   recordAction();
 }
 
@@ -800,7 +871,8 @@ function drawSluiceGate(ch, chIdx, t) {
   const frameH = 34;
 
   const isOpen = state.screen === "started" ? state.gateOpen[chIdx] : true;
-  const lift = isOpen ? 14 : 1;
+  const liftAmt = state.screen === "started" ? state.gateLift[chIdx] : 1;
+  const lift = 1 + liftAmt * 13;
 
   // Gate shadow on water
   ctx.fillStyle = "rgba(18, 30, 22, 0.28)";
@@ -1396,13 +1468,27 @@ function render(timestamp) {
   state.time = timestamp * 0.001;
 
   const simDt = state.paused || state.timeUp ? 0 : dt;
+  // Smoothly animate sluice gate doors between closed (0) and open (1)
+  for (let i = 0; i < CHANNELS.length; i++) {
+    const targetLift = state.gateOpen[i] ? 1 : 0;
+    state.gateLift[i] += (targetLift - state.gateLift[i]) * Math.min(1, dt * 10);
+  }
+
   updateControls(simDt);
   updateStarTriangulation(state.time);
+  if (state.triangulated && !state.wasTriangulated) {
+    audio.playLock();
+  }
+  state.wasTriangulated = state.triangulated;
   updateWaterFlow(simDt);
   updateWaterCollisions(simDt);
   updateGravityRotation(dt);
   updateTimerAndScore(simDt);
+  const wasComplete = state.levelComplete;
   updateLevelProgress();
+  if (state.levelComplete && !wasComplete) {
+    audio.playLevelComplete();
+  }
 
   ctx.fillStyle = "#182b21";
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
@@ -1505,6 +1591,8 @@ function bindControls() {
       cycleTargetAngle();
     } else if (e.code === "KeyN") {
       loadLevel(state.level < LEVELS.length ? state.level + 1 : 1);
+    } else if (e.code === "KeyM") {
+      state.muted = !state.muted;
     } else if (e.code === "KeyO") {
       state.gateOpen = state.gateOpen.map(() => true);
       recordAction();
@@ -1536,6 +1624,7 @@ function init() {
 
   startButton.addEventListener("click", () => {
     setScreen("started");
+    audio.startMusic();
   });
 
   backButton.addEventListener("click", () => {
