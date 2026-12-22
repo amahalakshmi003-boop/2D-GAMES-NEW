@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 7: Water Flow Management & Overflow Prevention
-// Preserves Phases 1-6 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, controls, triangulation).
+// Terrace-Sluice Astrolable - Phase 8: 90° Clockwise Gravity Rotation Every 5 Actions
+// Preserves Phases 1-7 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -36,6 +36,10 @@ const state = {
   terraceLevels: [0.58, 0.52, 0.46, 0.4, 0.34],
   gateOpen: [true, true, false, false],
   overflowTerraces: [],
+  actionCount: 0,
+  gravitySteps: 0,
+  gravityAngle: 0,
+  gravityFlash: 0,
   dragging: false,
   dragStartPointerAngle: 0,
   dragBaseAngle: 0,
@@ -117,10 +121,29 @@ function checkAlignment() {
   state.aligned = angleDistance(state.altitudeAngle, state.targetAngle) <= ASTROLABE.alignTolerance;
 }
 
+function recordAction() {
+  if (state.screen !== "started") return;
+  state.actionCount += 1;
+  if (state.actionCount % 5 === 0) {
+    state.gravitySteps += 1;
+    state.gravityFlash = 1.0;
+  }
+}
+
+function updateGravityRotation(dt) {
+  const targetAngle = state.gravitySteps * (Math.PI / 2);
+  const diff = targetAngle - state.gravityAngle;
+  state.gravityAngle += diff * Math.min(1, dt * 5.5);
+  if (state.gravityFlash > 0) {
+    state.gravityFlash = Math.max(0, state.gravityFlash - dt * 1.4);
+  }
+}
+
 function cycleTargetAngle() {
   const step = Math.PI / 4; // 45-degree steps
   state.targetAngle = normalizeAngle(state.targetAngle + step);
   checkAlignment();
+  recordAction();
 }
 
 function getCanvasPointer(event) {
@@ -609,6 +632,7 @@ function getClickedChannelIndex(x, y) {
 function toggleGate(index) {
   if (index < 0 || index >= CHANNELS.length) return;
   state.gateOpen[index] = !state.gateOpen[index];
+  recordAction();
 }
 
 function drawTerraceGauge(band, index, t) {
@@ -818,7 +842,7 @@ function drawStartedBanner() {
   ctx.lineWidth = 1.5;
 
   const boxWidth = 424;
-  const boxHeight = 132;
+  const boxHeight = 154;
   const x = 24;
   const y = 60;
 
@@ -829,20 +853,26 @@ function drawStartedBanner() {
 
   const deg = Math.round(normalizeAngle(state.altitudeAngle) * (180 / Math.PI));
   const targetDeg = Math.round(normalizeAngle(state.targetAngle) * (180 / Math.PI));
+  const gravityDeg = (state.gravitySteps * 90) % 360;
+  const actionsToShift = 5 - (state.actionCount % 5);
   const starName = state.detectedStar ? state.detectedStar.name : "—";
-  const statusText = hasOverflow
-    ? `Overflow Risk! Terrace ${state.overflowTerraces.map((i) => i + 1).join(", ")}`
-    : state.triangulated
-      ? "Triangulation Locked"
-      : state.aligned
-        ? "Aligned · Scanning Star Bearing"
-        : "Align Altitude Ring & Manage Sluices";
+  const statusText = state.gravityFlash > 0.25
+    ? "Gravity Shifted 90° Clockwise!"
+    : hasOverflow
+      ? `Overflow Risk! Terrace ${state.overflowTerraces.map((i) => i + 1).join(", ")}`
+      : state.triangulated
+        ? "Triangulation Locked"
+        : state.aligned
+          ? "Aligned · Scanning Star Bearing"
+          : "Align Altitude Ring & Manage Sluices";
 
-  ctx.fillStyle = hasOverflow
-    ? "#ff9b93"
-    : state.triangulated
-      ? "#96f0b2"
-      : "#f8f1df";
+  ctx.fillStyle = state.gravityFlash > 0.25
+    ? "#ffe29e"
+    : hasOverflow
+      ? "#ff9b93"
+      : state.triangulated
+        ? "#96f0b2"
+        : "#f8f1df";
   ctx.font = "bold 17px Georgia, serif";
   ctx.textAlign = "left";
   ctx.fillText(statusText, x + 18, y + 28);
@@ -855,9 +885,15 @@ function drawStartedBanner() {
     x + 18,
     y + 74
   );
+  ctx.fillStyle = "#a7e0da";
+  ctx.fillText(
+    `Actions: ${state.actionCount}  ·  Gravity: ${gravityDeg}°  (Next shift in ${actionsToShift})`,
+    x + 18,
+    y + 96
+  );
   ctx.fillStyle = "rgba(248, 241, 223, 0.82)";
-  ctx.fillText("Ring: Drag / Wheel / ← → (Shift: fine, R: next)", x + 18, y + 96);
-  ctx.fillText("Sluice Gates: Click gate or press 1–4 to open/close", x + 18, y + 116);
+  ctx.fillText("Ring: Drag / Wheel / ← → (Shift: fine, R: next)", x + 18, y + 118);
+  ctx.fillText("Sluice Gates: Click gate or press 1–4 to open/close", x + 18, y + 138);
   ctx.restore();
 }
 
@@ -869,12 +905,21 @@ function render(timestamp) {
   updateControls(dt);
   updateStarTriangulation(state.time);
   updateWaterFlow(dt);
+  updateGravityRotation(dt);
 
-  ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  ctx.fillStyle = "#182b21";
+  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+  ctx.save();
+  ctx.translate(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+  ctx.rotate(state.screen === "started" ? state.gravityAngle : 0);
+  ctx.translate(-GAME_WIDTH / 2, -GAME_HEIGHT / 2);
+
   drawSkyAndAstrolabe(state.time);
   drawDistantHills(state.time);
   drawPaddyTerraces(state.time);
   drawTriangulationOverlay(state.time);
+  ctx.restore();
 
   if (state.screen === "started") {
     drawStartedBanner();
