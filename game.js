@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 18: Level Selection, Win/Lose Screens & Instant Restart
-// Preserves Phases 1-17 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-5, timer, score, progress, audio).
+// Terrace-Sluice Astrolable - Phase 19: Bug Fixes & Gameplay Performance
+// Preserves Phases 1-18 (all 5 levels, level selection, win/lose screens, instant restart, audio, timer, score, progress, gravity rotation, collisions).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -210,8 +210,19 @@ function setScreen(nextScreen) {
   }
 }
 
+let lastResultMode = "hidden";
+
 function updateResultOverlay() {
-  if (state.screen !== "started" || (!state.levelComplete && !state.timeUp)) {
+  let mode = "hidden";
+  if (state.screen === "started") {
+    if (state.levelComplete) mode = `win-${state.level}`;
+    else if (state.timeUp) mode = `lose-${state.level}`;
+  }
+
+  if (mode === lastResultMode) return;
+  lastResultMode = mode;
+
+  if (mode === "hidden") {
     resultOverlay.classList.add("hidden");
     return;
   }
@@ -1074,6 +1085,9 @@ function getTerraceObjectBounds(obj) {
 }
 
 function spawnSplash(x, y, color) {
+  if (state.splashRings.length >= 24) {
+    state.splashRings.shift();
+  }
   state.splashRings.push({ x, y, r: 2, maxR: 16, life: 0.45, maxLife: 0.45, color });
 }
 
@@ -1335,6 +1349,8 @@ function loadLevel(levelId) {
   state.triangulated = false;
   state.terraceLevels = [0.58, 0.52, 0.46, 0.4, 0.34];
   state.gateOpen = lvl.initialGates.slice();
+  state.gateLift = lvl.initialGates.map((open) => (open ? 1 : 0));
+  state.wasTriangulated = false;
   state.overflowTerraces = [];
   state.actionCount = 0;
   state.gravitySteps = 0;
@@ -1647,6 +1663,13 @@ function bindControls() {
     if (e.code === "ArrowLeft" || e.code === "KeyA") state.keys.left = false;
     if (e.code === "ArrowRight" || e.code === "KeyD") state.keys.right = false;
     if (e.key === "Shift") state.keys.shift = false;
+  });
+
+  window.addEventListener("blur", () => {
+    state.keys.left = false;
+    state.keys.right = false;
+    state.keys.shift = false;
+    state.dragging = false;
   });
 }
 
