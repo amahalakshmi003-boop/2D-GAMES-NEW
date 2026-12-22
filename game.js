@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 6: Star Bearing Detection & Triangulation Logic
-// Preserves Phases 1-5 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, controls).
+// Terrace-Sluice Astrolable - Phase 7: Water Flow Management & Overflow Prevention
+// Preserves Phases 1-6 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, controls, triangulation).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -33,6 +33,9 @@ const state = {
   detectedBearingDeg: 0,
   bearingDeltaDeg: 180,
   triangulated: false,
+  terraceLevels: [0.58, 0.52, 0.46, 0.4, 0.34],
+  gateOpen: [true, true, false, false],
+  overflowTerraces: [],
   dragging: false,
   dragStartPointerAngle: 0,
   dragBaseAngle: 0,
@@ -552,7 +555,92 @@ function drawTerracePlatform(band, index) {
   }
 }
 
-function drawSluiceGate(ch, t) {
+function updateWaterFlow(dt) {
+  if (state.screen !== "started") return;
+
+  // Constant spring inflow to top terrace (calmed when triangulation is locked)
+  const springInflow = state.triangulated ? 0.045 : 0.075;
+  state.terraceLevels[0] += springInflow * dt;
+
+  // Transfer water through open sluice gates
+  const gateFlowRate = 0.095;
+  for (let i = 0; i < CHANNELS.length; i++) {
+    if (!state.gateOpen[i]) continue;
+    const ch = CHANNELS[i];
+    const available = Math.max(0, state.terraceLevels[ch.fromIdx] - 0.08);
+    const transfer = Math.min(available, gateFlowRate * dt);
+    state.terraceLevels[ch.fromIdx] -= transfer;
+    state.terraceLevels[ch.toIdx] += transfer;
+  }
+
+  // Natural valley drainage from the bottom terrace
+  state.terraceLevels[TERRACES.length - 1] = Math.max(
+    0.05,
+    state.terraceLevels[TERRACES.length - 1] - 0.055 * dt
+  );
+
+  // Clamp levels and track overflowing terraces
+  const overflows = [];
+  for (let i = 0; i < state.terraceLevels.length; i++) {
+    state.terraceLevels[i] = Math.max(0, Math.min(1, state.terraceLevels[i]));
+    if (state.terraceLevels[i] >= 0.94) {
+      overflows.push(i);
+    }
+  }
+  state.overflowTerraces = overflows;
+}
+
+function getClickedChannelIndex(x, y) {
+  for (let i = 0; i < CHANNELS.length; i++) {
+    const ch = CHANNELS[i];
+    const fromBand = TERRACES[ch.fromIdx];
+    const gateY = fromBand.y + fromBand.h - 14;
+    if (
+      Math.abs(x - ch.xTop) <= ch.width * 0.95 &&
+      y >= gateY - 40 &&
+      y <= gateY + 20
+    ) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function toggleGate(index) {
+  if (index < 0 || index >= CHANNELS.length) return;
+  state.gateOpen[index] = !state.gateOpen[index];
+}
+
+function drawTerraceGauge(band, index, t) {
+  if (state.screen !== "started") return;
+  const level = state.terraceLevels[index];
+  const isOverflow = level >= 0.94;
+  const isWarn = level >= 0.8 && !isOverflow;
+
+  const gx = 18;
+  const gh = band.h - 14;
+  const gy = band.y + 6;
+  const gw = 10;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(18, 30, 22, 0.72)";
+  ctx.fillRect(gx, gy, gw, gh);
+
+  const fillH = gh * level;
+  ctx.fillStyle = isOverflow
+    ? `rgba(235, 92, 82, ${0.75 + Math.sin(t * 8) * 0.25})`
+    : isWarn
+      ? "#f0b955"
+      : "#6ad1c2";
+  ctx.fillRect(gx + 1, gy + gh - fillH, gw - 2, fillH);
+
+  ctx.strokeStyle = isOverflow ? "#ff9b93" : "rgba(240, 201, 117, 0.6)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(gx, gy, gw, gh);
+  ctx.restore();
+}
+
+function drawSluiceGate(ch, chIdx, t) {
   const fromBand = TERRACES[ch.fromIdx];
   const gateX = ch.xTop;
   const gateY = fromBand.y + fromBand.h - 14;
@@ -560,8 +648,8 @@ function drawSluiceGate(ch, t) {
   const postW = 6;
   const frameH = 34;
 
-  // Subtle animated gate lift (visual preview only)
-  const lift = 6 + Math.sin(t * 1.1 + ch.fromIdx * 1.3) * 4;
+  const isOpen = state.screen === "started" ? state.gateOpen[chIdx] : true;
+  const lift = isOpen ? 14 : 1;
 
   // Gate shadow on water
   ctx.fillStyle = "rgba(18, 30, 22, 0.28)";
@@ -577,7 +665,7 @@ function drawSluiceGate(ch, t) {
   ctx.strokeRect(gateX - halfW + 1, doorY, ch.width - 2, doorH);
 
   // Horizontal iron/brass slats on door
-  ctx.fillStyle = "#c9a252";
+  ctx.fillStyle = isOpen ? "#96f0b2" : "#c9a252";
   ctx.fillRect(gateX - halfW + 1, doorY + 5, ch.width - 2, 2);
   ctx.fillRect(gateX - halfW + 1, doorY + 12, ch.width - 2, 2);
 
@@ -590,12 +678,20 @@ function drawSluiceGate(ch, t) {
   ctx.fillStyle = "#3f2818";
   ctx.fillRect(gateX - halfW - postW - 3, gateY - frameH + 2, ch.width + postW * 2 + 6, 7);
 
+  // Gate number badge (visible when started)
+  if (state.screen === "started") {
+    ctx.fillStyle = isOpen ? "#96f0b2" : "#f0c975";
+    ctx.font = "bold 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String(chIdx + 1), gateX, gateY - frameH - 3);
+  }
+
   // Small astrolabe brass crest on crossbeam
   const crestY = gateY - frameH + 5;
   ctx.save();
   ctx.translate(gateX, crestY);
-  ctx.rotate(t * 0.4 + ch.fromIdx);
-  ctx.strokeStyle = "#f0c975";
+  ctx.rotate(t * (isOpen ? 0.8 : 0.1) + ch.fromIdx);
+  ctx.strokeStyle = isOpen ? "#96f0b2" : "#f0c975";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
@@ -609,12 +705,13 @@ function drawSluiceGate(ch, t) {
   ctx.restore();
 }
 
-function drawWaterChannel(ch, t) {
+function drawWaterChannel(ch, chIdx, t) {
   const fromBand = TERRACES[ch.fromIdx];
   const toBand = TERRACES[ch.toIdx];
   const y1 = fromBand.y + fromBand.h - 14;
   const y2 = toBand.y + toBand.h * 0.38;
   const halfW = ch.width / 2;
+  const isOpen = state.screen === "started" ? state.gateOpen[chIdx] : true;
 
   // Stone banks flanking the channel
   ctx.fillStyle = "#5c6458";
@@ -626,11 +723,16 @@ function drawWaterChannel(ch, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Flowing water body
+  // Flowing water body (dimmed when gate is closed)
   const waterGrad = ctx.createLinearGradient(ch.xTop, y1, ch.xBottom, y2);
-  waterGrad.addColorStop(0, "#8ad1cc");
-  waterGrad.addColorStop(0.5, "#a7e0da");
-  waterGrad.addColorStop(1, "#6ea89c");
+  if (isOpen) {
+    waterGrad.addColorStop(0, "#8ad1cc");
+    waterGrad.addColorStop(0.5, "#a7e0da");
+    waterGrad.addColorStop(1, "#6ea89c");
+  } else {
+    waterGrad.addColorStop(0, "#3b5852");
+    waterGrad.addColorStop(1, "#2f4742");
+  }
 
   ctx.fillStyle = waterGrad;
   ctx.beginPath();
@@ -641,80 +743,84 @@ function drawWaterChannel(ch, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Foam crest right under the sluice gate lip
-  ctx.fillStyle = "rgba(255, 252, 240, 0.55)";
-  ctx.beginPath();
-  ctx.ellipse(ch.xTop, y1 + 3, halfW + 1, 3.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Animated flowing streaks down the channel
-  ctx.strokeStyle = "rgba(255, 250, 232, 0.62)";
-  ctx.lineWidth = 2;
-  ctx.lineCap = "round";
-  for (let i = 0; i < 4; i++) {
-    const progress = (t * 1.25 + i * 0.25) % 1;
-    const laneOffset = ((i % 3) - 1) * (ch.width * 0.24);
-    const sx = ch.xTop + (ch.xBottom - ch.xTop) * progress + laneOffset;
-    const sy = y1 + (y2 - y1) * progress;
-    const ex = sx + (ch.xBottom - ch.xTop) * 0.16;
-    const ey = sy + (y2 - y1) * 0.16;
-
+  if (isOpen) {
+    // Foam crest right under the sluice gate lip
+    ctx.fillStyle = "rgba(255, 252, 240, 0.55)";
     ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
-    ctx.stroke();
-  }
-
-  // Animated water droplets / bubbles traveling down the flow
-  ctx.fillStyle = "rgba(255, 255, 245, 0.72)";
-  for (let i = 0; i < 3; i++) {
-    const p = (t * 0.95 + i * 0.37 + ch.fromIdx * 0.2) % 1;
-    const dx = ch.xTop + (ch.xBottom - ch.xTop) * p + Math.sin(t * 4 + i * 2) * (halfW * 0.45);
-    const dy = y1 + (y2 - y1) * p;
-    ctx.beginPath();
-    ctx.arc(dx, dy, 1.8, 0, Math.PI * 2);
+    ctx.ellipse(ch.xTop, y1 + 3, halfW + 1, 3.5, 0, 0, Math.PI * 2);
     ctx.fill();
-  }
 
-  // Dual concentric animated splash ripples at the bottom of the channel
-  for (let r = 0; r < 2; r++) {
-    const ripple = (t * 0.85 + r * 0.5) % 1;
-    ctx.strokeStyle = `rgba(255, 250, 232, ${(1 - ripple) * 0.55})`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(ch.xBottom, y2 + 2, 10 + ripple * 28, 3 + ripple * 7, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    // Animated flowing streaks down the channel
+    ctx.strokeStyle = "rgba(255, 250, 232, 0.62)";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      const progress = (t * 1.25 + i * 0.25) % 1;
+      const laneOffset = ((i % 3) - 1) * (ch.width * 0.24);
+      const sx = ch.xTop + (ch.xBottom - ch.xTop) * progress + laneOffset;
+      const sy = y1 + (y2 - y1) * progress;
+      const ex = sx + (ch.xBottom - ch.xTop) * 0.16;
+      const ey = sy + (y2 - y1) * 0.16;
+
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+    }
+
+    // Animated water droplets / bubbles traveling down the flow
+    ctx.fillStyle = "rgba(255, 255, 245, 0.72)";
+    for (let i = 0; i < 3; i++) {
+      const p = (t * 0.95 + i * 0.37 + ch.fromIdx * 0.2) % 1;
+      const dx = ch.xTop + (ch.xBottom - ch.xTop) * p + Math.sin(t * 4 + i * 2) * (halfW * 0.45);
+      const dy = y1 + (y2 - y1) * p;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dual concentric animated splash ripples at the bottom of the channel
+    for (let r = 0; r < 2; r++) {
+      const ripple = (t * 0.85 + r * 0.5) % 1;
+      ctx.strokeStyle = `rgba(255, 250, 232, ${(1 - ripple) * 0.55})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(ch.xBottom, y2 + 2, 10 + ripple * 28, 3 + ripple * 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   // Sluice gate rendered on top of the channel head
-  drawSluiceGate(ch, t);
+  drawSluiceGate(ch, chIdx, t);
 }
 
 function drawPaddyTerraces(t) {
   for (let i = 0; i < TERRACES.length; i++) {
     drawTerraceBand(TERRACES[i], i, t);
     drawTerracePlatform(TERRACES[i], i);
+    drawTerraceGauge(TERRACES[i], i, t);
   }
 
-  for (const ch of CHANNELS) {
-    drawWaterChannel(ch, t);
+  for (let i = 0; i < CHANNELS.length; i++) {
+    drawWaterChannel(CHANNELS[i], i, t);
   }
 }
 
 function drawStartedBanner() {
+  const hasOverflow = state.overflowTerraces.length > 0;
   ctx.save();
-  ctx.fillStyle = "rgba(18, 34, 25, 0.72)";
-  ctx.strokeStyle = state.triangulated
-    ? "rgba(150, 240, 178, 0.85)"
-    : state.aligned
-      ? "rgba(240, 201, 117, 0.75)"
-      : "rgba(240, 201, 117, 0.45)";
+  ctx.fillStyle = "rgba(18, 34, 25, 0.74)";
+  ctx.strokeStyle = hasOverflow
+    ? "rgba(235, 92, 82, 0.9)"
+    : state.triangulated
+      ? "rgba(150, 240, 178, 0.85)"
+      : "rgba(240, 201, 117, 0.5)";
   ctx.lineWidth = 1.5;
 
-  const boxWidth = 408;
-  const boxHeight = 114;
+  const boxWidth = 424;
+  const boxHeight = 132;
   const x = 24;
-  const y = 62;
+  const y = 60;
 
   ctx.beginPath();
   ctx.roundRect(x, y, boxWidth, boxHeight, 12);
@@ -724,27 +830,34 @@ function drawStartedBanner() {
   const deg = Math.round(normalizeAngle(state.altitudeAngle) * (180 / Math.PI));
   const targetDeg = Math.round(normalizeAngle(state.targetAngle) * (180 / Math.PI));
   const starName = state.detectedStar ? state.detectedStar.name : "—";
-  const statusText = state.triangulated
-    ? "Triangulation Locked"
-    : state.aligned
-      ? "Aligned · Scanning Star Bearing"
-      : "Align Altitude Ring";
+  const statusText = hasOverflow
+    ? `Overflow Risk! Terrace ${state.overflowTerraces.map((i) => i + 1).join(", ")}`
+    : state.triangulated
+      ? "Triangulation Locked"
+      : state.aligned
+        ? "Aligned · Scanning Star Bearing"
+        : "Align Altitude Ring & Manage Sluices";
 
-  ctx.fillStyle = state.triangulated ? "#96f0b2" : "#f8f1df";
-  ctx.font = "bold 18px Georgia, serif";
+  ctx.fillStyle = hasOverflow
+    ? "#ff9b93"
+    : state.triangulated
+      ? "#96f0b2"
+      : "#f8f1df";
+  ctx.font = "bold 17px Georgia, serif";
   ctx.textAlign = "left";
-  ctx.fillText(statusText, x + 18, y + 30);
+  ctx.fillText(statusText, x + 18, y + 28);
 
   ctx.fillStyle = "#e8d29c";
   ctx.font = "13px system-ui, sans-serif";
-  ctx.fillText(`Angle: ${deg}°  ·  Target: ${targetDeg}°`, x + 18, y + 54);
+  ctx.fillText(`Angle: ${deg}°  ·  Target: ${targetDeg}°`, x + 18, y + 52);
   ctx.fillText(
     `Star: ${starName}  ·  Bearing: ${state.detectedBearingDeg}°  (Δ ${state.bearingDeltaDeg}°)`,
     x + 18,
-    y + 76
+    y + 74
   );
-  ctx.fillStyle = "rgba(248, 241, 223, 0.76)";
-  ctx.fillText("Drag ring / Wheel  or  ← → / A D  (Shift: fine, R: next)", x + 18, y + 98);
+  ctx.fillStyle = "rgba(248, 241, 223, 0.82)";
+  ctx.fillText("Ring: Drag / Wheel / ← → (Shift: fine, R: next)", x + 18, y + 96);
+  ctx.fillText("Sluice Gates: Click gate or press 1–4 to open/close", x + 18, y + 116);
   ctx.restore();
 }
 
@@ -755,6 +868,7 @@ function render(timestamp) {
 
   updateControls(dt);
   updateStarTriangulation(state.time);
+  updateWaterFlow(dt);
 
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
   drawSkyAndAstrolabe(state.time);
@@ -773,6 +887,13 @@ function bindControls() {
   canvas.addEventListener("pointerdown", (e) => {
     if (state.screen !== "started") return;
     const pt = getCanvasPointer(e);
+
+    const clickedGate = getClickedChannelIndex(pt.x, pt.y);
+    if (clickedGate !== -1) {
+      toggleGate(clickedGate);
+      return;
+    }
+
     if (!isNearAstrolabe(pt.x, pt.y)) return;
 
     state.dragging = true;
@@ -796,7 +917,8 @@ function bindControls() {
       return;
     }
 
-    canvas.style.cursor = isNearAstrolabe(pt.x, pt.y) ? "grab" : "default";
+    const hoverGate = getClickedChannelIndex(pt.x, pt.y) !== -1;
+    canvas.style.cursor = hoverGate ? "pointer" : isNearAstrolabe(pt.x, pt.y) ? "grab" : "default";
   });
 
   const endDrag = () => {
@@ -822,6 +944,12 @@ function bindControls() {
     if (e.code === "ArrowRight" || e.code === "KeyD") state.keys.right = true;
     if (e.key === "Shift") state.keys.shift = true;
     if (e.code === "KeyR" && state.screen === "started") cycleTargetAngle();
+    if (state.screen === "started") {
+      if (e.code === "Digit1") toggleGate(0);
+      if (e.code === "Digit2") toggleGate(1);
+      if (e.code === "Digit3") toggleGate(2);
+      if (e.code === "Digit4") toggleGate(3);
+    }
   });
 
   window.addEventListener("keyup", (e) => {
