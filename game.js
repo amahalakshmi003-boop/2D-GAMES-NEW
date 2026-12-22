@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 19: Bug Fixes & Gameplay Performance
-// Preserves Phases 1-18 (all 5 levels, level selection, win/lose screens, instant restart, audio, timer, score, progress, gravity rotation, collisions).
+// Terrace-Sluice Astrolable - Phase 20: Final Polish, Responsive Design & Smooth Gameplay
+// Includes all Phases 1-20 (title screen, level select, 5 complete levels, astrolabe, triangulation, water flow, gravity rotation, collisions, timer, score, audio, win/lose screens, instant restart).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -1510,6 +1510,21 @@ function drawLevelGuide() {
   ctx.restore();
 }
 
+function drawVignette() {
+  const grad = ctx.createRadialGradient(
+    GAME_WIDTH / 2,
+    GAME_HEIGHT / 2,
+    GAME_WIDTH * 0.34,
+    GAME_WIDTH / 2,
+    GAME_HEIGHT / 2,
+    GAME_WIDTH * 0.64
+  );
+  grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+  grad.addColorStop(1, "rgba(10, 20, 15, 0.34)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+}
+
 function render(timestamp) {
   const dt = state.lastTimestamp ? Math.min((timestamp - state.lastTimestamp) * 0.001, 0.05) : 0;
   state.lastTimestamp = timestamp;
@@ -1552,6 +1567,8 @@ function render(timestamp) {
   drawPaddyTerraces(state.time);
   drawTriangulationOverlay(state.time);
   ctx.restore();
+
+  drawVignette();
 
   if (state.screen === "started") {
     drawStartedBanner();
