@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 10: Water, Sluice Gate & Terrace Object Collision Detection
-// Preserves Phases 1-9 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls).
+// Terrace-Sluice Astrolable - Phase 11: Level 1 Guided Gameplay & Easy Star Alignment
+// Preserves Phases 1-10 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -8,8 +8,15 @@ const ASTROLABE = {
   cx: GAME_WIDTH * 0.72,
   cy: GAME_HEIGHT * 0.25,
   radius: 92,
-  alignTolerance: 0.09, // ~5 degrees
-  bearingTolerance: 0.18, // ~10 degrees for star bearing detection
+  alignTolerance: 0.22, // Level 1 easy alignment (~12.5 degrees)
+  bearingTolerance: 0.3, // Level 1 easy star bearing lock (~17 degrees)
+};
+
+const LEVEL_1 = {
+  id: 1,
+  name: "Level 1 · Morning Sluice",
+  initialAltitudeAngle: -Math.PI / 2 + 0.45, // starts near the top notch for easy alignment
+  targetAngle: -Math.PI / 2,
 };
 
 const STARS = [
@@ -33,8 +40,11 @@ const state = {
   screen: "title", // "title" | "started"
   time: 0,
   lastTimestamp: 0,
-  altitudeAngle: 0.85,
-  targetAngle: -Math.PI / 2, // top cardinal notch
+  level: LEVEL_1.id,
+  levelComplete: false,
+  objectivesDone: [false, false, false],
+  altitudeAngle: LEVEL_1.initialAltitudeAngle,
+  targetAngle: LEVEL_1.targetAngle, // top cardinal notch
   aligned: false,
   detectedStar: null,
   detectedStarPos: null,
@@ -1106,6 +1116,60 @@ function drawStartedBanner() {
   ctx.restore();
 }
 
+function updateLevelProgress() {
+  if (state.screen !== "started") return;
+  if (state.aligned) state.objectivesDone[0] = true;
+  if (state.triangulated) state.objectivesDone[1] = true;
+  if (state.gateOpen[2]) state.objectivesDone[2] = true;
+  state.levelComplete = state.objectivesDone.every(Boolean);
+}
+
+function drawLevelGuide() {
+  if (state.screen !== "started") return;
+
+  const boxW = 290;
+  const boxH = state.levelComplete ? 126 : 108;
+  const x = GAME_WIDTH - boxW - 24;
+  const y = 60;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(18, 34, 25, 0.76)";
+  ctx.strokeStyle = state.levelComplete
+    ? "rgba(150, 240, 178, 0.9)"
+    : "rgba(240, 201, 117, 0.55)";
+  ctx.lineWidth = 1.5;
+
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxW, boxH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = state.levelComplete ? "#96f0b2" : "#ffe29e";
+  ctx.font = "bold 14px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.fillText(LEVEL_1.name, x + 14, y + 24);
+
+  const items = [
+    "Align altitude ring (← → or drag)",
+    "Lock star triangulation",
+    "Open sluice gate 3 (press 3)",
+  ];
+
+  ctx.font = "12px system-ui, sans-serif";
+  items.forEach((label, idx) => {
+    const done = state.objectivesDone[idx];
+    ctx.fillStyle = done ? "#96f0b2" : "rgba(248, 241, 223, 0.85)";
+    ctx.fillText(`${done ? "☑" : "☐"}  ${label}`, x + 14, y + 48 + idx * 21);
+  });
+
+  if (state.levelComplete) {
+    ctx.fillStyle = "#96f0b2";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.fillText("Level 1 Complete!", x + 14, y + 114);
+  }
+  ctx.restore();
+}
+
 function render(timestamp) {
   const dt = state.lastTimestamp ? Math.min((timestamp - state.lastTimestamp) * 0.001, 0.05) : 0;
   state.lastTimestamp = timestamp;
@@ -1117,6 +1181,7 @@ function render(timestamp) {
   updateWaterFlow(simDt);
   updateWaterCollisions(simDt);
   updateGravityRotation(dt);
+  updateLevelProgress();
 
   ctx.fillStyle = "#182b21";
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
@@ -1134,6 +1199,7 @@ function render(timestamp) {
 
   if (state.screen === "started") {
     drawStartedBanner();
+    drawLevelGuide();
   }
 
   requestAnimationFrame(render);
