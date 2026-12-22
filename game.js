@@ -1,12 +1,31 @@
-// Terrace-Sluice Astrolable - Phase 4: Astrolabe Mechanism, Altitude Rings & Star Indicators
-// Preserves Phases 1-3 (title screen, HUD, 16:9 canvas, terraces, platforms, sluice gates, water flow).
+// Terrace-Sluice Astrolable - Phase 5: Interactive Altitude Ring Rotation & Alignment
+// Preserves Phases 1-4 (title screen, HUD, 16:9 canvas, terraces, platforms, sluice gates, astrolabe).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
 
+const ASTROLABE = {
+  cx: GAME_WIDTH * 0.72,
+  cy: GAME_HEIGHT * 0.25,
+  radius: 92,
+  alignTolerance: 0.09, // ~5 degrees
+};
+
 const state = {
   screen: "title", // "title" | "started"
   time: 0,
+  lastTimestamp: 0,
+  altitudeAngle: 0.85,
+  targetAngle: -Math.PI / 2, // top cardinal notch
+  aligned: false,
+  dragging: false,
+  dragStartPointerAngle: 0,
+  dragBaseAngle: 0,
+  keys: {
+    left: false,
+    right: false,
+    shift: false,
+  },
 };
 
 const canvas = document.getElementById("gameCanvas");
@@ -65,15 +84,67 @@ function drawStarIndicator(x, y, size, glowAlpha) {
   ctx.restore();
 }
 
+function normalizeAngle(angle) {
+  let a = angle % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function angleDistance(a, b) {
+  return Math.abs(normalizeAngle(a - b));
+}
+
+function checkAlignment() {
+  state.aligned = angleDistance(state.altitudeAngle, state.targetAngle) <= ASTROLABE.alignTolerance;
+}
+
+function cycleTargetAngle() {
+  const step = Math.PI / 4; // 45-degree steps
+  state.targetAngle = normalizeAngle(state.targetAngle + step);
+  checkAlignment();
+}
+
+function getCanvasPointer(event) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = GAME_WIDTH / rect.width;
+  const scaleY = GAME_HEIGHT / rect.height;
+  return {
+    x: (event.clientX - rect.left) * scaleX,
+    y: (event.clientY - rect.top) * scaleY,
+  };
+}
+
+function isNearAstrolabe(x, y) {
+  const dx = x - ASTROLABE.cx;
+  const dy = y - ASTROLABE.cy;
+  return Math.hypot(dx, dy) <= ASTROLABE.radius + 16;
+}
+
+function updateControls(dt) {
+  if (state.screen !== "started") return;
+
+  const speed = state.keys.shift ? 0.55 : 1.55;
+  if (state.keys.left) {
+    state.altitudeAngle = normalizeAngle(state.altitudeAngle - speed * dt);
+  }
+  if (state.keys.right) {
+    state.altitudeAngle = normalizeAngle(state.altitudeAngle + speed * dt);
+  }
+  checkAlignment();
+}
+
 function drawAstrolabe(cx, cy, t) {
   ctx.save();
   ctx.translate(cx, cy);
 
   // Outer brass bezel ring with degree ticks
-  ctx.strokeStyle = "rgba(240, 201, 117, 0.72)";
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = state.aligned
+    ? "rgba(150, 240, 178, 0.92)"
+    : "rgba(240, 201, 117, 0.72)";
+  ctx.lineWidth = state.aligned ? 3.2 : 2.5;
   ctx.beginPath();
-  ctx.arc(0, 0, 92, 0, Math.PI * 2);
+  ctx.arc(0, 0, ASTROLABE.radius, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.strokeStyle = "rgba(255, 232, 168, 0.5)";
@@ -84,16 +155,35 @@ function drawAstrolabe(cx, cy, t) {
     const innerR = isMajor ? 80 : 86;
     ctx.beginPath();
     ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
-    ctx.lineTo(Math.cos(a) * 92, Math.sin(a) * 92);
+    ctx.lineTo(Math.cos(a) * ASTROLABE.radius, Math.sin(a) * ASTROLABE.radius);
     ctx.stroke();
   }
 
-  // Concentric altitude rings (almucantar-inspired arcs)
+  // Target alignment notch on the outer bezel (visible in started screen)
+  if (state.screen === "started") {
+    const tx = Math.cos(state.targetAngle) * (ASTROLABE.radius + 6);
+    const ty = Math.sin(state.targetAngle) * (ASTROLABE.radius + 6);
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(state.targetAngle);
+    ctx.fillStyle = state.aligned ? "#96f0b2" : "#ffe29e";
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(4, -6);
+    ctx.lineTo(4, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Interactive concentric altitude rings (almucantar-inspired arcs)
   ctx.save();
-  ctx.rotate(t * 0.08);
+  ctx.rotate(state.screen === "started" ? state.altitudeAngle : t * 0.08);
   const altitudeRadii = [76, 60, 44];
   altitudeRadii.forEach((r, idx) => {
-    ctx.strokeStyle = `rgba(255, 236, 182, ${0.34 + idx * 0.08})`;
+    ctx.strokeStyle = state.aligned
+      ? `rgba(170, 245, 195, ${0.46 + idx * 0.1})`
+      : `rgba(255, 236, 182, ${0.34 + idx * 0.08})`;
     ctx.lineWidth = 1.25;
     if (idx === 1) ctx.setLineDash([7, 5]);
     else ctx.setLineDash([]);
@@ -104,10 +194,23 @@ function drawAstrolabe(cx, cy, t) {
   ctx.setLineDash([]);
 
   // Tilted elliptical altitude projection ring
-  ctx.strokeStyle = "rgba(240, 201, 117, 0.45)";
+  ctx.strokeStyle = state.aligned
+    ? "rgba(150, 240, 178, 0.72)"
+    : "rgba(240, 201, 117, 0.45)";
   ctx.beginPath();
   ctx.ellipse(0, -10, 62, 34, 0, 0, Math.PI * 2);
   ctx.stroke();
+
+  // Altitude ring alignment pointer (points at +X in ring-local coordinates)
+  if (state.screen === "started") {
+    ctx.fillStyle = state.aligned ? "#96f0b2" : "#ffcb6b";
+    ctx.beginPath();
+    ctx.moveTo(80, 0);
+    ctx.lineTo(66, -6);
+    ctx.lineTo(66, 6);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 
   // Rotating rete ring with star indicators
@@ -517,33 +620,47 @@ function drawPaddyTerraces(t) {
 
 function drawStartedBanner() {
   ctx.save();
-  ctx.fillStyle = "rgba(18, 34, 25, 0.65)";
-  ctx.strokeStyle = "rgba(240, 201, 117, 0.5)";
+  ctx.fillStyle = "rgba(18, 34, 25, 0.68)";
+  ctx.strokeStyle = state.aligned
+    ? "rgba(150, 240, 178, 0.75)"
+    : "rgba(240, 201, 117, 0.5)";
   ctx.lineWidth = 1.5;
 
-  const boxWidth = 380;
-  const boxHeight = 84;
-  const x = (GAME_WIDTH - boxWidth) / 2;
-  const y = 78;
+  const boxWidth = 390;
+  const boxHeight = 92;
+  const x = 24;
+  const y = 66;
 
   ctx.beginPath();
   ctx.roundRect(x, y, boxWidth, boxHeight, 12);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#f8f1df";
-  ctx.font = "bold 20px Georgia, serif";
-  ctx.textAlign = "center";
-  ctx.fillText("Game Initialized", GAME_WIDTH / 2, y + 36);
+  const deg = Math.round(normalizeAngle(state.altitudeAngle) * (180 / Math.PI));
+  const targetDeg = Math.round(normalizeAngle(state.targetAngle) * (180 / Math.PI));
+
+  ctx.fillStyle = state.aligned ? "#96f0b2" : "#f8f1df";
+  ctx.font = "bold 18px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.fillText(
+    state.aligned ? "Altitude Ring Aligned" : "Align Altitude Ring",
+    x + 18,
+    y + 30
+  );
 
   ctx.fillStyle = "#e8d29c";
-  ctx.font = "14px system-ui, sans-serif";
-  ctx.fillText("Phase 4 astrolabe mechanism active.", GAME_WIDTH / 2, y + 60);
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText(`Angle: ${deg}°  ·  Target: ${targetDeg}°`, x + 18, y + 54);
+  ctx.fillText("Drag ring / Wheel  or  ← → / A D  (Shift: fine, R: next)", x + 18, y + 74);
   ctx.restore();
 }
 
 function render(timestamp) {
+  const dt = state.lastTimestamp ? Math.min((timestamp - state.lastTimestamp) * 0.001, 0.05) : 0;
+  state.lastTimestamp = timestamp;
   state.time = timestamp * 0.001;
+
+  updateControls(dt);
 
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
   drawSkyAndAstrolabe(state.time);
@@ -557,9 +674,72 @@ function render(timestamp) {
   requestAnimationFrame(render);
 }
 
+function bindControls() {
+  canvas.addEventListener("pointerdown", (e) => {
+    if (state.screen !== "started") return;
+    const pt = getCanvasPointer(e);
+    if (!isNearAstrolabe(pt.x, pt.y)) return;
+
+    state.dragging = true;
+    state.dragStartPointerAngle = Math.atan2(pt.y - ASTROLABE.cy, pt.x - ASTROLABE.cx);
+    state.dragBaseAngle = state.altitudeAngle;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.style.cursor = "grabbing";
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (state.screen !== "started") {
+      canvas.style.cursor = "default";
+      return;
+    }
+
+    const pt = getCanvasPointer(e);
+    if (state.dragging) {
+      const current = Math.atan2(pt.y - ASTROLABE.cy, pt.x - ASTROLABE.cx);
+      state.altitudeAngle = normalizeAngle(state.dragBaseAngle + (current - state.dragStartPointerAngle));
+      checkAlignment();
+      return;
+    }
+
+    canvas.style.cursor = isNearAstrolabe(pt.x, pt.y) ? "grab" : "default";
+  });
+
+  const endDrag = () => {
+    state.dragging = false;
+    canvas.style.cursor = "default";
+  };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (state.screen !== "started") return;
+      e.preventDefault();
+      state.altitudeAngle = normalizeAngle(state.altitudeAngle + Math.sign(e.deltaY) * 0.06);
+      checkAlignment();
+    },
+    { passive: false }
+  );
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") state.keys.left = true;
+    if (e.code === "ArrowRight" || e.code === "KeyD") state.keys.right = true;
+    if (e.key === "Shift") state.keys.shift = true;
+    if (e.code === "KeyR" && state.screen === "started") cycleTargetAngle();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") state.keys.left = false;
+    if (e.code === "ArrowRight" || e.code === "KeyD") state.keys.right = false;
+    if (e.key === "Shift") state.keys.shift = false;
+  });
+}
+
 function init() {
   setupCanvas();
   window.addEventListener("resize", setupCanvas);
+  bindControls();
 
   startButton.addEventListener("click", () => {
     setScreen("started");
@@ -569,6 +749,7 @@ function init() {
     setScreen("title");
   });
 
+  checkAlignment();
   setScreen("title");
   requestAnimationFrame(render);
 }
