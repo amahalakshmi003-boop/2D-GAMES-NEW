@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 14: Level 4 Complex Terrace Paths & Gravity Challenges
-// Preserves Phases 1-13 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-3).
+// Terrace-Sluice Astrolable - Phase 15: Level 5 Dual Targets & Maximum Gravity Challenges
+// Preserves Phases 1-14 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-4).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -76,6 +76,23 @@ const LEVELS = [
       "Trigger a 90° gravity shift",
       "Lock star triangulation",
       "Open all 4 sluice gates",
+    ],
+  },
+  {
+    id: 5,
+    name: "Level 5 · Grand Astrolabe",
+    initialAltitudeAngle: 0.15,
+    targets: [-(3 * Math.PI) / 4, Math.PI / 4], // dual opposite-diagonal targets
+    alignTolerance: 0.055, // ~3 degrees (difficult alignment)
+    bearingTolerance: 0.1, // ~5.7 degrees
+    springInflowBase: 0.15, // maximum monsoon inflow
+    springInflowLocked: 0.085,
+    gravityEvery: 2, // maximum gravity challenge: rotates every 2 actions
+    initialGates: [false, false, false, false],
+    objectives: [
+      "Lock Target A (-135°)",
+      "Lock Target B (45°)",
+      "2 gravity shifts & all gates open",
     ],
   },
 ];
@@ -1245,10 +1262,21 @@ function updateLevelProgress() {
     if (state.gateOpen.every(Boolean)) {
       state.objectivesDone[2] = true;
     }
-  } else {
+  } else if (state.level === 4) {
     if (state.gravitySteps >= 1) state.objectivesDone[0] = true;
     if (state.triangulated) state.objectivesDone[1] = true;
     if (state.gateOpen.every(Boolean)) state.objectivesDone[2] = true;
+  } else {
+    const lvl = getCurrentLevel();
+    if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[0]) <= lvl.alignTolerance) {
+      state.objectivesDone[0] = true;
+    }
+    if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[1]) <= lvl.alignTolerance) {
+      state.objectivesDone[1] = true;
+    }
+    if (state.gravitySteps >= 2 && state.gateOpen.every(Boolean)) {
+      state.objectivesDone[2] = true;
+    }
   }
   state.levelComplete = state.objectivesDone.every(Boolean);
 }
@@ -1292,7 +1320,7 @@ function drawLevelGuide() {
     const footer =
       state.level < LEVELS.length
         ? `Level Complete! Press N for Level ${state.level + 1}`
-        : "Level 4 Complete! Press N for Level 1";
+        : "All 5 Levels Complete! Press N for Level 1";
     ctx.fillText(footer, x + 14, y + 116);
   }
   ctx.restore();
