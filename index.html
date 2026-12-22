@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terrace-Sluice Astrolable</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <div class="canvas-wrapper">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Terrace-Sluice Astrolable game screen"></canvas>
+
+      <div id="titleOverlay" class="overlay">
+        <div class="title-card">
+          <p class="eyebrow">Phase 1 · Hillside Paddy Terrace</p>
+          <h1 class="game-title">Terrace-Sluice Astrolable</h1>
+          <button id="startButton" class="start-button" type="button">Start</button>
+        </div>
+      </div>
+
+      <div id="hudOverlay" class="hud hidden">
+        <span class="hud-label">Terrace-Sluice Astrolable</span>
+        <button id="backButton" class="back-button" type="button">Title</button>
+      </div>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
