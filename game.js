@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 2: Canvas Setup, Terraces, Water Channels & Basic Animations
-// Preserves Phase 1 title screen, HUD, and screen switching.
+// Terrace-Sluice Astrolable - Phase 3: Terrace Platforms, Sluice Gates & Water Flow Visuals
+// Preserves Phase 1 (title screen, HUD, controls) and Phase 2 (16:9 canvas, background, channels).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -228,6 +228,95 @@ function drawTerraceBand(band, index, t) {
   ctx.stroke();
 }
 
+function drawTerracePlatform(band, index) {
+  const { y: yTop, h: height } = band;
+  const platY = yTop + height - 10;
+  const platH = 16;
+
+  // Stone retaining wall face with subtle vertical block seams
+  ctx.fillStyle = "#485947";
+  ctx.fillRect(0, platY + 3, GAME_WIDTH, platH);
+
+  ctx.strokeStyle = "rgba(25, 36, 26, 0.35)";
+  ctx.lineWidth = 1;
+  const blockW = 48 + index * 4;
+  for (let x = (index % 2) * 24; x < GAME_WIDTH; x += blockW) {
+    ctx.beginPath();
+    ctx.moveTo(x, platY + 3);
+    ctx.lineTo(x, platY + platH + 3);
+    ctx.stroke();
+  }
+
+  // Highlighted top stone ledge / platform lip
+  ctx.fillStyle = "#6c7f67";
+  ctx.fillRect(0, platY, GAME_WIDTH, 4);
+
+  // Mossy grass overhang along the platform edge
+  ctx.fillStyle = "#7db55c";
+  for (let x = 18; x < GAME_WIDTH; x += 68) {
+    ctx.beginPath();
+    ctx.ellipse(x, platY + 2, 16 + (x % 5), 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawSluiceGate(ch, t) {
+  const fromBand = TERRACES[ch.fromIdx];
+  const gateX = ch.xTop;
+  const gateY = fromBand.y + fromBand.h - 14;
+  const halfW = ch.width / 2;
+  const postW = 6;
+  const frameH = 34;
+
+  // Subtle animated gate lift (visual preview only)
+  const lift = 6 + Math.sin(t * 1.1 + ch.fromIdx * 1.3) * 4;
+
+  // Gate shadow on water
+  ctx.fillStyle = "rgba(18, 30, 22, 0.28)";
+  ctx.fillRect(gateX - halfW - 4, gateY + 2, ch.width + 8, 6);
+
+  // Sliding wooden sluice door
+  const doorH = 18;
+  const doorY = gateY - doorH + 4 - lift;
+  ctx.fillStyle = "#6d482b";
+  ctx.fillRect(gateX - halfW + 1, doorY, ch.width - 2, doorH);
+  ctx.strokeStyle = "#472c18";
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(gateX - halfW + 1, doorY, ch.width - 2, doorH);
+
+  // Horizontal iron/brass slats on door
+  ctx.fillStyle = "#c9a252";
+  ctx.fillRect(gateX - halfW + 1, doorY + 5, ch.width - 2, 2);
+  ctx.fillRect(gateX - halfW + 1, doorY + 12, ch.width - 2, 2);
+
+  // Left & right timber posts
+  ctx.fillStyle = "#523520";
+  ctx.fillRect(gateX - halfW - postW, gateY - frameH + 6, postW, frameH);
+  ctx.fillRect(gateX + halfW, gateY - frameH + 6, postW, frameH);
+
+  // Top crossbeam
+  ctx.fillStyle = "#3f2818";
+  ctx.fillRect(gateX - halfW - postW - 3, gateY - frameH + 2, ch.width + postW * 2 + 6, 7);
+
+  // Small astrolabe brass crest on crossbeam
+  const crestY = gateY - frameH + 5;
+  ctx.save();
+  ctx.translate(gateX, crestY);
+  ctx.rotate(t * 0.4 + ch.fromIdx);
+  ctx.strokeStyle = "#f0c975";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-4, 0);
+  ctx.lineTo(4, 0);
+  ctx.moveTo(0, -4);
+  ctx.lineTo(0, 4);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawWaterChannel(ch, t) {
   const fromBand = TERRACES[ch.fromIdx];
   const toBand = TERRACES[ch.toIdx];
@@ -247,8 +336,8 @@ function drawWaterChannel(ch, t) {
 
   // Flowing water body
   const waterGrad = ctx.createLinearGradient(ch.xTop, y1, ch.xBottom, y2);
-  waterGrad.addColorStop(0, "#7ec4c0");
-  waterGrad.addColorStop(0.5, "#9fd8d2");
+  waterGrad.addColorStop(0, "#8ad1cc");
+  waterGrad.addColorStop(0.5, "#a7e0da");
   waterGrad.addColorStop(1, "#6ea89c");
 
   ctx.fillStyle = waterGrad;
@@ -260,13 +349,19 @@ function drawWaterChannel(ch, t) {
   ctx.closePath();
   ctx.fill();
 
+  // Foam crest right under the sluice gate lip
+  ctx.fillStyle = "rgba(255, 252, 240, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(ch.xTop, y1 + 3, halfW + 1, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   // Animated flowing streaks down the channel
-  ctx.strokeStyle = "rgba(255, 250, 232, 0.55)";
+  ctx.strokeStyle = "rgba(255, 250, 232, 0.62)";
   ctx.lineWidth = 2;
   ctx.lineCap = "round";
-  for (let i = 0; i < 3; i++) {
-    const progress = (t * 1.15 + i * 0.33) % 1;
-    const laneOffset = (i - 1) * (ch.width * 0.24);
+  for (let i = 0; i < 4; i++) {
+    const progress = (t * 1.25 + i * 0.25) % 1;
+    const laneOffset = ((i % 3) - 1) * (ch.width * 0.24);
     const sx = ch.xTop + (ch.xBottom - ch.xTop) * progress + laneOffset;
     const sy = y1 + (y2 - y1) * progress;
     const ex = sx + (ch.xBottom - ch.xTop) * 0.16;
@@ -278,18 +373,35 @@ function drawWaterChannel(ch, t) {
     ctx.stroke();
   }
 
-  // Animated splash ripple at the bottom of the channel
-  const ripple = (t * 0.9) % 1;
-  ctx.strokeStyle = `rgba(255, 250, 232, ${(1 - ripple) * 0.5})`;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.ellipse(ch.xBottom, y2 + 2, 10 + ripple * 24, 3 + ripple * 6, 0, 0, Math.PI * 2);
-  ctx.stroke();
+  // Animated water droplets / bubbles traveling down the flow
+  ctx.fillStyle = "rgba(255, 255, 245, 0.72)";
+  for (let i = 0; i < 3; i++) {
+    const p = (t * 0.95 + i * 0.37 + ch.fromIdx * 0.2) % 1;
+    const dx = ch.xTop + (ch.xBottom - ch.xTop) * p + Math.sin(t * 4 + i * 2) * (halfW * 0.45);
+    const dy = y1 + (y2 - y1) * p;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Dual concentric animated splash ripples at the bottom of the channel
+  for (let r = 0; r < 2; r++) {
+    const ripple = (t * 0.85 + r * 0.5) % 1;
+    ctx.strokeStyle = `rgba(255, 250, 232, ${(1 - ripple) * 0.55})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(ch.xBottom, y2 + 2, 10 + ripple * 28, 3 + ripple * 7, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Sluice gate rendered on top of the channel head
+  drawSluiceGate(ch, t);
 }
 
 function drawPaddyTerraces(t) {
   for (let i = 0; i < TERRACES.length; i++) {
     drawTerraceBand(TERRACES[i], i, t);
+    drawTerracePlatform(TERRACES[i], i);
   }
 
   for (const ch of CHANNELS) {
@@ -320,7 +432,7 @@ function drawStartedBanner() {
 
   ctx.fillStyle = "#e8d29c";
   ctx.font = "14px system-ui, sans-serif";
-  ctx.fillText("Phase 2 canvas & water channels ready.", GAME_WIDTH / 2, y + 60);
+  ctx.fillText("Phase 3 platforms, sluice gates & flow ready.", GAME_WIDTH / 2, y + 60);
   ctx.restore();
 }
 
