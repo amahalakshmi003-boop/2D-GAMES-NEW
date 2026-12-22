@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 13: Level 3 Multiple Sluices & Challenging Alignment
-// Preserves Phases 1-12 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-2).
+// Terrace-Sluice Astrolable - Phase 14: Level 4 Complex Terrace Paths & Gravity Challenges
+// Preserves Phases 1-13 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-3).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -58,6 +58,23 @@ const LEVELS = [
     objectives: [
       "Lock Target A (-90°)",
       "Lock Target B (45°) & C (135°)",
+      "Open all 4 sluice gates",
+    ],
+  },
+  {
+    id: 4,
+    name: "Level 4 · Celestial Cascade",
+    initialAltitudeAngle: -2.4,
+    targets: [-Math.PI / 2, 0, Math.PI / 2], // 3 orthogonal gravity-aligned targets
+    alignTolerance: 0.07, // ~4 degrees
+    bearingTolerance: 0.12, // ~7 degrees
+    springInflowBase: 0.135, // fastest cascade water flow
+    springInflowLocked: 0.08,
+    gravityEvery: 3, // gravity rotates 90° CW every 3 actions
+    initialGates: [false, true, false, true], // alternating complex path start
+    objectives: [
+      "Trigger a 90° gravity shift",
+      "Lock star triangulation",
       "Open all 4 sluice gates",
     ],
   },
@@ -192,8 +209,10 @@ function checkAlignment() {
 
 function recordAction() {
   if (state.screen !== "started") return;
+  const lvl = getCurrentLevel();
+  const gravityEvery = lvl.gravityEvery || 5;
   state.actionCount += 1;
-  if (state.actionCount % 5 === 0) {
+  if (state.actionCount % gravityEvery === 0) {
     state.gravitySteps += 1;
     state.gravityFlash = 1.0;
   }
@@ -1116,7 +1135,8 @@ function drawStartedBanner() {
   const deg = Math.round(normalizeAngle(state.altitudeAngle) * (180 / Math.PI));
   const targetDeg = Math.round(normalizeAngle(state.targetAngle) * (180 / Math.PI));
   const gravityDeg = (state.gravitySteps * 90) % 360;
-  const actionsToShift = 5 - (state.actionCount % 5);
+  const gravityEvery = getCurrentLevel().gravityEvery || 5;
+  const actionsToShift = gravityEvery - (state.actionCount % gravityEvery);
   const starName = state.detectedStar ? state.detectedStar.name : "—";
   const statusText = state.paused
     ? "Paused (Press Space to Resume)"
@@ -1212,7 +1232,7 @@ function updateLevelProgress() {
     if (state.gateOpen[2] && state.gateOpen[3]) {
       state.objectivesDone[2] = true;
     }
-  } else {
+  } else if (state.level === 3) {
     const lvl = getCurrentLevel();
     if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[0]) <= lvl.alignTolerance) {
       state.objectivesDone[0] = true;
@@ -1225,6 +1245,10 @@ function updateLevelProgress() {
     if (state.gateOpen.every(Boolean)) {
       state.objectivesDone[2] = true;
     }
+  } else {
+    if (state.gravitySteps >= 1) state.objectivesDone[0] = true;
+    if (state.triangulated) state.objectivesDone[1] = true;
+    if (state.gateOpen.every(Boolean)) state.objectivesDone[2] = true;
   }
   state.levelComplete = state.objectivesDone.every(Boolean);
 }
@@ -1268,7 +1292,7 @@ function drawLevelGuide() {
     const footer =
       state.level < LEVELS.length
         ? `Level Complete! Press N for Level ${state.level + 1}`
-        : "Level 3 Complete! Press N for Level 1";
+        : "Level 4 Complete! Press N for Level 1";
     ctx.fillText(footer, x + 14, y + 116);
   }
   ctx.restore();
