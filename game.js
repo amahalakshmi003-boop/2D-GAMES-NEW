@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 3: Terrace Platforms, Sluice Gates & Water Flow Visuals
-// Preserves Phase 1 (title screen, HUD, controls) and Phase 2 (16:9 canvas, background, channels).
+// Terrace-Sluice Astrolable - Phase 4: Astrolabe Mechanism, Altitude Rings & Star Indicators
+// Preserves Phases 1-3 (title screen, HUD, 16:9 canvas, terraces, platforms, sluice gates, water flow).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -47,6 +47,136 @@ function setScreen(nextScreen) {
   hudOverlay.classList.toggle("hidden", isTitle);
 }
 
+function drawStarIndicator(x, y, size, glowAlpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = `rgba(255, 238, 178, ${glowAlpha})`;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4;
+    const r = i % 2 === 0 ? size : size * 0.36;
+    const px = Math.cos(angle) * r;
+    const py = Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAstrolabe(cx, cy, t) {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Outer brass bezel ring with degree ticks
+  ctx.strokeStyle = "rgba(240, 201, 117, 0.72)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 92, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(255, 232, 168, 0.5)";
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 36; i++) {
+    const a = (i * Math.PI) / 18;
+    const isMajor = i % 9 === 0;
+    const innerR = isMajor ? 80 : 86;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+    ctx.lineTo(Math.cos(a) * 92, Math.sin(a) * 92);
+    ctx.stroke();
+  }
+
+  // Concentric altitude rings (almucantar-inspired arcs)
+  ctx.save();
+  ctx.rotate(t * 0.08);
+  const altitudeRadii = [76, 60, 44];
+  altitudeRadii.forEach((r, idx) => {
+    ctx.strokeStyle = `rgba(255, 236, 182, ${0.34 + idx * 0.08})`;
+    ctx.lineWidth = 1.25;
+    if (idx === 1) ctx.setLineDash([7, 5]);
+    else ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Tilted elliptical altitude projection ring
+  ctx.strokeStyle = "rgba(240, 201, 117, 0.45)";
+  ctx.beginPath();
+  ctx.ellipse(0, -10, 62, 34, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Rotating rete ring with star indicators
+  ctx.save();
+  ctx.rotate(-t * 0.14);
+  ctx.strokeStyle = "rgba(255, 226, 158, 0.55)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 68, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const stars = [
+    { angle: 0.2, radius: 68, size: 7.5 },
+    { angle: 1.45, radius: 54, size: 6.5 },
+    { angle: 2.55, radius: 68, size: 7 },
+    { angle: 3.7, radius: 46, size: 6 },
+    { angle: 4.85, radius: 68, size: 8 },
+    { angle: 5.75, radius: 52, size: 6.5 },
+  ];
+
+  stars.forEach((star, idx) => {
+    const sx = Math.cos(star.angle) * star.radius;
+    const sy = Math.sin(star.angle) * star.radius;
+    const twinkle = 0.72 + Math.sin(t * 2.4 + idx * 1.4) * 0.28;
+
+    // Brass pointer arm from inner ring to star
+    ctx.strokeStyle = "rgba(240, 201, 117, 0.42)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(star.angle) * 20, Math.sin(star.angle) * 20);
+    ctx.lineTo(sx, sy);
+    ctx.stroke();
+
+    drawStarIndicator(sx, sy, star.size, twinkle);
+  });
+  ctx.restore();
+
+  // Slowly rotating alidade (sight rule)
+  ctx.save();
+  ctx.rotate(t * 0.22);
+  ctx.strokeStyle = "rgba(255, 232, 168, 0.78)";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-78, 0);
+  ctx.lineTo(78, 0);
+  ctx.stroke();
+
+  // Diamond pointer tips on alidade
+  ctx.fillStyle = "#ffe29e";
+  ctx.beginPath();
+  ctx.moveTo(82, 0);
+  ctx.lineTo(72, -4);
+  ctx.lineTo(72, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Central pivot pin
+  ctx.fillStyle = "#f0c975";
+  ctx.beginPath();
+  ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3f2818";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawSkyAndAstrolabe(t) {
   const sky = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT * 0.62);
   sky.addColorStop(0, "#1c3f4c");
@@ -66,7 +196,7 @@ function drawSkyAndAstrolabe(t) {
     ctx.fill();
   }
 
-  // Warm sun and decorative astrolabe rings in the sky
+  // Warm sun behind the astrolabe mechanism
   const cx = GAME_WIDTH * 0.72;
   const cy = GAME_HEIGHT * 0.25;
 
@@ -79,31 +209,7 @@ function drawSkyAndAstrolabe(t) {
   ctx.arc(cx, cy, 130, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.strokeStyle = "rgba(255, 232, 168, 0.42)";
-  ctx.lineWidth = 1.5;
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 56, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.rotate(t * 0.08);
-  ctx.setLineDash([8, 6]);
-  ctx.beginPath();
-  ctx.arc(0, 0, 74, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.rotate(-t * 0.14);
-  for (let i = 0; i < 8; i++) {
-    const angle = (i * Math.PI) / 4;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle) * 48, Math.sin(angle) * 48);
-    ctx.lineTo(Math.cos(angle) * 66, Math.sin(angle) * 66);
-    ctx.stroke();
-  }
-  ctx.restore();
+  drawAstrolabe(cx, cy, t);
 }
 
 function drawDistantHills(t) {
@@ -432,7 +538,7 @@ function drawStartedBanner() {
 
   ctx.fillStyle = "#e8d29c";
   ctx.font = "14px system-ui, sans-serif";
-  ctx.fillText("Phase 3 platforms, sluice gates & flow ready.", GAME_WIDTH / 2, y + 60);
+  ctx.fillText("Phase 4 astrolabe mechanism active.", GAME_WIDTH / 2, y + 60);
   ctx.restore();
 }
 
