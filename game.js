@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 12: Level 2 Dual-Target Star Alignments
-// Preserves Phases 1-11 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Level 1).
+// Terrace-Sluice Astrolable - Phase 13: Level 3 Multiple Sluices & Challenging Alignment
+// Preserves Phases 1-12 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-2).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -43,6 +43,22 @@ const LEVELS = [
       "Lock Target A (-90°)",
       "Lock Target B (45°)",
       "Open sluice gates 3 & 4",
+    ],
+  },
+  {
+    id: 3,
+    name: "Level 3 · Monsoon Astrolabe",
+    initialAltitudeAngle: 2.35,
+    targets: [-Math.PI / 2, Math.PI / 4, (3 * Math.PI) / 4], // 3 challenging targets
+    alignTolerance: 0.08, // ~4.5 degrees
+    bearingTolerance: 0.14, // ~8 degrees
+    springInflowBase: 0.115, // increased monsoon water flow
+    springInflowLocked: 0.068,
+    initialGates: [false, false, false, false], // all sluices start closed
+    objectives: [
+      "Lock Target A (-90°)",
+      "Lock Target B (45°) & C (135°)",
+      "Open all 4 sluice gates",
     ],
   },
 ];
@@ -1185,7 +1201,7 @@ function updateLevelProgress() {
     if (state.aligned) state.objectivesDone[0] = true;
     if (state.triangulated) state.objectivesDone[1] = true;
     if (state.gateOpen[2]) state.objectivesDone[2] = true;
-  } else {
+  } else if (state.level === 2) {
     const lvl = getCurrentLevel();
     if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[0]) <= lvl.alignTolerance) {
       state.objectivesDone[0] = true;
@@ -1194,6 +1210,19 @@ function updateLevelProgress() {
       state.objectivesDone[1] = true;
     }
     if (state.gateOpen[2] && state.gateOpen[3]) {
+      state.objectivesDone[2] = true;
+    }
+  } else {
+    const lvl = getCurrentLevel();
+    if (state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[0]) <= lvl.alignTolerance) {
+      state.objectivesDone[0] = true;
+    }
+    const lockedB = state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[1]) <= lvl.alignTolerance;
+    const lockedC = state.triangulated && angleDistance(state.altitudeAngle, lvl.targets[2]) <= lvl.alignTolerance;
+    if (lockedB || lockedC) {
+      state.objectivesDone[1] = true;
+    }
+    if (state.gateOpen.every(Boolean)) {
       state.objectivesDone[2] = true;
     }
   }
@@ -1238,8 +1267,8 @@ function drawLevelGuide() {
     ctx.font = "bold 12px system-ui, sans-serif";
     const footer =
       state.level < LEVELS.length
-        ? "Level Complete! Press N for Level 2"
-        : "Level 2 Complete! Press N for Level 1";
+        ? `Level Complete! Press N for Level ${state.level + 1}`
+        : "Level 3 Complete! Press N for Level 1";
     ctx.fillText(footer, x + 14, y + 116);
   }
   ctx.restore();
