@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 8: 90° Clockwise Gravity Rotation Every 5 Actions
-// Preserves Phases 1-7 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow).
+// Terrace-Sluice Astrolable - Phase 9: Enhanced Keyboard & Mouse Controls
+// Preserves Phases 1-8 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -40,6 +40,7 @@ const state = {
   gravitySteps: 0,
   gravityAngle: 0,
   gravityFlash: 0,
+  paused: false,
   dragging: false,
   dragStartPointerAngle: 0,
   dragBaseAngle: 0,
@@ -150,9 +151,21 @@ function getCanvasPointer(event) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = GAME_WIDTH / rect.width;
   const scaleY = GAME_HEIGHT / rect.height;
+  const rawX = (event.clientX - rect.left) * scaleX;
+  const rawY = (event.clientY - rect.top) * scaleY;
+
+  if (state.screen !== "started" || state.gravityAngle === 0) {
+    return { x: rawX, y: rawY };
+  }
+
+  // Inverse-rotate pointer into world space so clicks/drags match the rotated scene
+  const dx = rawX - GAME_WIDTH / 2;
+  const dy = rawY - GAME_HEIGHT / 2;
+  const cos = Math.cos(-state.gravityAngle);
+  const sin = Math.sin(-state.gravityAngle);
   return {
-    x: (event.clientX - rect.left) * scaleX,
-    y: (event.clientY - rect.top) * scaleY,
+    x: GAME_WIDTH / 2 + dx * cos - dy * sin,
+    y: GAME_HEIGHT / 2 + dx * sin + dy * cos,
   };
 }
 
@@ -856,17 +869,19 @@ function drawStartedBanner() {
   const gravityDeg = (state.gravitySteps * 90) % 360;
   const actionsToShift = 5 - (state.actionCount % 5);
   const starName = state.detectedStar ? state.detectedStar.name : "—";
-  const statusText = state.gravityFlash > 0.25
-    ? "Gravity Shifted 90° Clockwise!"
-    : hasOverflow
-      ? `Overflow Risk! Terrace ${state.overflowTerraces.map((i) => i + 1).join(", ")}`
-      : state.triangulated
-        ? "Triangulation Locked"
-        : state.aligned
-          ? "Aligned · Scanning Star Bearing"
-          : "Align Altitude Ring & Manage Sluices";
+  const statusText = state.paused
+    ? "Paused (Press Space to Resume)"
+    : state.gravityFlash > 0.25
+      ? "Gravity Shifted 90° Clockwise!"
+      : hasOverflow
+        ? `Overflow Risk! Terrace ${state.overflowTerraces.map((i) => i + 1).join(", ")}`
+        : state.triangulated
+          ? "Triangulation Locked"
+          : state.aligned
+            ? "Aligned · Scanning Star Bearing"
+            : "Align Altitude Ring & Manage Sluices";
 
-  ctx.fillStyle = state.gravityFlash > 0.25
+  ctx.fillStyle = state.paused || state.gravityFlash > 0.25
     ? "#ffe29e"
     : hasOverflow
       ? "#ff9b93"
@@ -893,7 +908,7 @@ function drawStartedBanner() {
   );
   ctx.fillStyle = "rgba(248, 241, 223, 0.82)";
   ctx.fillText("Ring: Drag / Wheel / ← → (Shift: fine, R: next)", x + 18, y + 118);
-  ctx.fillText("Sluice Gates: Click gate or press 1–4 to open/close", x + 18, y + 138);
+  ctx.fillText("Sluices: Click gate / 1–4  ·  O: Open all  ·  C: Close all  ·  Space: Pause", x + 18, y + 138);
   ctx.restore();
 }
 
@@ -902,9 +917,10 @@ function render(timestamp) {
   state.lastTimestamp = timestamp;
   state.time = timestamp * 0.001;
 
-  updateControls(dt);
+  const simDt = state.paused ? 0 : dt;
+  updateControls(simDt);
   updateStarTriangulation(state.time);
-  updateWaterFlow(dt);
+  updateWaterFlow(simDt);
   updateGravityRotation(dt);
 
   ctx.fillStyle = "#182b21";
@@ -988,12 +1004,37 @@ function bindControls() {
     if (e.code === "ArrowLeft" || e.code === "KeyA") state.keys.left = true;
     if (e.code === "ArrowRight" || e.code === "KeyD") state.keys.right = true;
     if (e.key === "Shift") state.keys.shift = true;
-    if (e.code === "KeyR" && state.screen === "started") cycleTargetAngle();
-    if (state.screen === "started") {
-      if (e.code === "Digit1") toggleGate(0);
-      if (e.code === "Digit2") toggleGate(1);
-      if (e.code === "Digit3") toggleGate(2);
-      if (e.code === "Digit4") toggleGate(3);
+
+    if (state.screen === "title" && (e.code === "Enter" || e.code === "Space")) {
+      e.preventDefault();
+      setScreen("started");
+      return;
+    }
+
+    if (state.screen !== "started") return;
+
+    if (e.code === "Escape") {
+      state.paused = false;
+      setScreen("title");
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      state.paused = !state.paused;
+    } else if (e.code === "KeyR") {
+      cycleTargetAngle();
+    } else if (e.code === "KeyO") {
+      state.gateOpen = state.gateOpen.map(() => true);
+      recordAction();
+    } else if (e.code === "KeyC") {
+      state.gateOpen = state.gateOpen.map(() => false);
+      recordAction();
+    } else if (e.code === "Digit1") {
+      toggleGate(0);
+    } else if (e.code === "Digit2") {
+      toggleGate(1);
+    } else if (e.code === "Digit3") {
+      toggleGate(2);
+    } else if (e.code === "Digit4") {
+      toggleGate(3);
     }
   });
 
