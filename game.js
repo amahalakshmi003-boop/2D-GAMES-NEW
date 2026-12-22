@@ -1,5 +1,5 @@
-// Terrace-Sluice Astrolable - Phase 15: Level 5 Dual Targets & Maximum Gravity Challenges
-// Preserves Phases 1-14 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-4).
+// Terrace-Sluice Astrolable - Phase 16: Countdown Timer, Scoring System & Progress Tracking
+// Preserves Phases 1-15 (title screen, HUD, 16:9 canvas, terraces, sluice gates, astrolabe, triangulation, water flow, gravity rotation, controls, collisions, Levels 1-5).
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -123,6 +123,11 @@ const state = {
   level: LEVEL_1.id,
   levelComplete: false,
   objectivesDone: [false, false, false],
+  score: 0,
+  timeLeft: 90,
+  timeUp: false,
+  levelBonusAwarded: false,
+  completedLevels: [false, false, false, false, false],
   altitudeAngle: LEVEL_1.initialAltitudeAngle,
   targetAngle: LEVEL_1.targetAngle, // top cardinal notch
   aligned: false,
@@ -1208,11 +1213,18 @@ function getCurrentLevel() {
   return LEVELS[state.level - 1] || LEVELS[0];
 }
 
+function getLevelDuration(levelId) {
+  return Math.max(60, 95 - levelId * 5); // L1: 90s, L2: 85s, L3: 80s, L4: 75s, L5: 70s
+}
+
 function loadLevel(levelId) {
   const lvl = LEVELS.find((l) => l.id === levelId) || LEVELS[0];
   state.level = lvl.id;
   state.levelComplete = false;
   state.objectivesDone = [false, false, false];
+  state.timeLeft = getLevelDuration(lvl.id);
+  state.timeUp = false;
+  state.levelBonusAwarded = false;
   state.altitudeAngle = lvl.initialAltitudeAngle;
   state.targetAngle = lvl.targets[0];
   state.aligned = false;
@@ -1232,8 +1244,25 @@ function loadLevel(levelId) {
   checkAlignment();
 }
 
+function updateTimerAndScore(dt) {
+  if (state.screen !== "started" || state.paused || state.levelComplete || state.timeUp) return;
+
+  state.timeLeft = Math.max(0, state.timeLeft - dt);
+  if (state.timeLeft <= 0) {
+    state.timeUp = true;
+    return;
+  }
+
+  // Gentle passive score for keeping triangulation locked without overflow
+  if (state.triangulated && state.overflowTerraces.length === 0) {
+    state.score += 5 * dt;
+  }
+}
+
 function updateLevelProgress() {
   if (state.screen !== "started") return;
+  const prevDone = state.objectivesDone.slice();
+
   if (state.level === 1) {
     if (state.aligned) state.objectivesDone[0] = true;
     if (state.triangulated) state.objectivesDone[1] = true;
@@ -1278,23 +1307,37 @@ function updateLevelProgress() {
       state.objectivesDone[2] = true;
     }
   }
+  // Award points for newly completed objectives
+  for (let i = 0; i < 3; i++) {
+    if (!prevDone[i] && state.objectivesDone[i]) {
+      state.score += 100;
+    }
+  }
+
   state.levelComplete = state.objectivesDone.every(Boolean);
+  if (state.levelComplete && !state.levelBonusAwarded) {
+    state.levelBonusAwarded = true;
+    state.completedLevels[state.level - 1] = true;
+    state.score += 250 + Math.round(state.timeLeft * 5);
+  }
 }
 
 function drawLevelGuide() {
   if (state.screen !== "started") return;
 
   const lvl = getCurrentLevel();
-  const boxW = 304;
-  const boxH = state.levelComplete ? 132 : 108;
+  const boxW = 308;
+  const boxH = state.levelComplete || state.timeUp ? 174 : 150;
   const x = GAME_WIDTH - boxW - 24;
   const y = 60;
 
   ctx.save();
-  ctx.fillStyle = "rgba(18, 34, 25, 0.76)";
-  ctx.strokeStyle = state.levelComplete
-    ? "rgba(150, 240, 178, 0.9)"
-    : "rgba(240, 201, 117, 0.55)";
+  ctx.fillStyle = "rgba(18, 34, 25, 0.78)";
+  ctx.strokeStyle = state.timeUp
+    ? "rgba(235, 92, 82, 0.9)"
+    : state.levelComplete
+      ? "rgba(150, 240, 178, 0.9)"
+      : "rgba(240, 201, 117, 0.55)";
   ctx.lineWidth = 1.5;
 
   ctx.beginPath();
@@ -1302,26 +1345,47 @@ function drawLevelGuide() {
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = state.levelComplete ? "#96f0b2" : "#ffe29e";
+  ctx.fillStyle = state.timeUp
+    ? "#ff9b93"
+    : state.levelComplete
+      ? "#96f0b2"
+      : "#ffe29e";
   ctx.font = "bold 14px Georgia, serif";
   ctx.textAlign = "left";
   ctx.fillText(lvl.name, x + 14, y + 24);
+
+  // Timer, Score, and Progress row
+  const secs = Math.ceil(state.timeLeft);
+  const doneCount = state.completedLevels.filter(Boolean).length;
+  const dots = state.completedLevels.map((d) => (d ? "●" : "○")).join(" ");
+
+  ctx.font = "bold 12px system-ui, sans-serif";
+  ctx.fillStyle = secs <= 10 ? "#ff9b93" : secs <= 20 ? "#f0b955" : "#a7e0da";
+  ctx.fillText(`Time: ${secs}s`, x + 14, y + 44);
+  ctx.fillStyle = "#ffe29e";
+  ctx.fillText(`Score: ${Math.floor(state.score)}`, x + 98, y + 44);
+  ctx.fillStyle = "#96f0b2";
+  ctx.fillText(`${dots} (${doneCount}/5)`, x + 204, y + 44);
 
   ctx.font = "12px system-ui, sans-serif";
   lvl.objectives.forEach((label, idx) => {
     const done = state.objectivesDone[idx];
     ctx.fillStyle = done ? "#96f0b2" : "rgba(248, 241, 223, 0.85)";
-    ctx.fillText(`${done ? "☑" : "☐"}  ${label}`, x + 14, y + 48 + idx * 21);
+    ctx.fillText(`${done ? "☑" : "☐"}  ${label}`, x + 14, y + 70 + idx * 21);
   });
 
-  if (state.levelComplete) {
+  if (state.timeUp) {
+    ctx.fillStyle = "#ff9b93";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.fillText("Time's Up! Press N to retry/next", x + 14, y + 156);
+  } else if (state.levelComplete) {
     ctx.fillStyle = "#96f0b2";
     ctx.font = "bold 12px system-ui, sans-serif";
     const footer =
       state.level < LEVELS.length
         ? `Level Complete! Press N for Level ${state.level + 1}`
         : "All 5 Levels Complete! Press N for Level 1";
-    ctx.fillText(footer, x + 14, y + 116);
+    ctx.fillText(footer, x + 14, y + 156);
   }
   ctx.restore();
 }
@@ -1331,12 +1395,13 @@ function render(timestamp) {
   state.lastTimestamp = timestamp;
   state.time = timestamp * 0.001;
 
-  const simDt = state.paused ? 0 : dt;
+  const simDt = state.paused || state.timeUp ? 0 : dt;
   updateControls(simDt);
   updateStarTriangulation(state.time);
   updateWaterFlow(simDt);
   updateWaterCollisions(simDt);
   updateGravityRotation(dt);
+  updateTimerAndScore(simDt);
   updateLevelProgress();
 
   ctx.fillStyle = "#182b21";
